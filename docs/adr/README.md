@@ -21,6 +21,7 @@ tells what we decided, why, and what follows from it.
 | 0012 | [No intrinsic size](0012-no-intrinsic-size.md)                         | Accepted |
 | 0013 | [Fix `duration`](0013-fix-duration.md)                                 | Accepted |
 | 0014 | [Callback timing](0014-callback-timing.md)                             | Accepted |
+| 0015 | [Playback, window and cell reuse](0015-playback-window-and-reuse.md)   | Accepted |
 
 ## Add a record
 

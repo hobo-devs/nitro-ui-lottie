@@ -79,17 +79,25 @@ const NativeLottieViewHost = registerView('NitroLottieView', () => new NativeLot
 
 type NativeSource = Pick<NativeLottieProps, 'sourceName' | 'sourceJson' | 'sourceURL' | 'sourceDotLottieURI'>
 
+/** Serialized animation objects. List rows often share one imported object, so it is serialized once. */
+const serializedAnimations = new WeakMap<object, string>()
+
 /**
  * v7/v8 source parsing. A `{ uri }` containing `.lottie` is treated as dotLottie (a substring test,
- * kept from v7). Animation objects are serialized once per source identity, because this runs on the
- * UI thread.
+ * kept from v7). Animation objects are serialized once per object, because this runs on the UI
+ * thread, also while a list binds cells.
  */
 function parseSource(source: LottieSource): NativeSource {
   if (typeof source === 'string') return { sourceName: source }
   if ('uri' in source) {
     return source.uri.includes('.lottie') ? { sourceDotLottieURI: source.uri } : { sourceURL: source.uri }
   }
-  return { sourceJson: JSON.stringify(source) }
+  let json = serializedAnimations.get(source)
+  if (json === undefined) {
+    json = JSON.stringify(source)
+    serializedAnimations.set(source, json)
+  }
+  return { sourceJson: json }
 }
 
 /** `NaN` tells native that JavaScript could not resolve the color, so it reports the entry. */

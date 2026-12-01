@@ -25,6 +25,45 @@ export * from '#nitro/NativeLottieView'
  *   matter before the first `afterUpdate()`.
  * - Source precedence when more than one is set: json > name > dotLottie > url.
  *
+ * Sources and list reuse (ADR 0015). A `LottieView` in a reused list cell is not unmounted; it gets
+ * a prop update with a new source. There is no prepare-for-reuse signal. On a source change,
+ * including a change to no source, `afterUpdate()` must:
+ * 1. Increase `loadGeneration`, clear `pendingStart`, and reset the applied playback state so the
+ *    new composition starts from `progress`.
+ * 2. End the current run without `onAnimationFinish`.
+ * 3. Remove the old composition before the new load starts, so the old frame is never drawn
+ *    (iOS `animationView.animation = nil`; Android `(animationView.drawable as? LottieDrawable)
+ *    ?.clearComposition()`, not `View.clearAnimation()`). With no source, load nothing more.
+ * 4. Load the new source. A cache hit is applied synchronously in this `afterUpdate()`. A cache
+ *    miss may parse off the main thread; apply its result on the main thread only while its
+ *    `loadGeneration` is current. Android loads through `LottieCompositionFactory` tasks
+ *    (`fromJsonString(json, key)`, `fromAsset(context, name, key)`) and calls
+ *    `animationView.setComposition()` from the guarded listener. iOS parses on the main thread.
+ *
+ * Playback (ADR 0015). "In a window" is `view.window != nil` on iOS (the container) and
+ * `animationView.isAttachedToWindow` on Android.
+ * - One start path. `play()`, `resume()` and an `autoPlay` start all call one function. It starts
+ *   now when the view is in a window and a composition is loaded. Otherwise it stores the start in
+ *   one `pendingStart` slot, replacing an earlier one (which emits nothing). `pendingStart` runs
+ *   and is cleared on window entry or after a composition loads, at the first moment both
+ *   conditions are true. Window entry runs `pendingStart` and nothing else. `pause()`, `reset()`
+ *   and a source change clear it. lottie-ios 4.6.0 does not queue `play()` until a window, so this
+ *   deferral is ours on both platforms.
+ * - Window exit pauses a run in flight at its frame, without `onAnimationFinish`; window entry
+ *   continues it. lottie-ios (`backgroundBehavior = .pauseAndRestore`) and lottie-android (drawable
+ *   visibility) do this already. Add no code on exit.
+ * - `effectiveSpeed` is `compositionDurationMs / duration` when `duration` is set, else `speed`.
+ *   `speed`, `duration` and `loop` changes apply to a run in flight without ending it.
+ * - `onAnimationFinish` is sent at most once per run: `false` when a non-looping run reaches its
+ *   end; `true` for the run in flight when `play()`, `pause()` or `reset()` interrupts it, before a
+ *   new run starts. Never for changes applied in `afterUpdate()` and never for window exit or entry.
+ *
+ * Composition cache (ADR 0015). With `cacheComposition`, cache parsed compositions in a bounded
+ * cache with collision-free keys: the JSON string itself (not a 32-bit hash), or the resolved
+ * asset name. iOS: `LottieAnimationCache.shared` (LRU, 100 entries) for names and JSON. Android:
+ * lottie-android's `LottieCompositionCache` (LRU, 20 entries) through the factory `key`; pass
+ * `null` when `cacheComposition` is `false`.
+ *
  * Callbacks (ADR 0014):
  * - Call each callback synchronously on the main thread when its event happens, also from inside
  *   `afterUpdate()` or a method. Never post a callback to a later main-loop turn. The wrapper
@@ -58,7 +97,10 @@ export declare class NativeLottieView extends View {
   /** Folder of image assets referenced by the animation (Android assets folder; iOS bundle subdirectory). */
   imageAssetsFolder: string | undefined
 
-  /** Normalized progress from 0 to 1. Defaults to 0. */
+  /**
+   * Normalized progress from 0 to 1. Defaults to 0. A change seeks there. With `autoPlay`, a change
+   * also requests a start from there.
+   */
   progress: number
   /** Playback speed multiplier. Defaults to 1. Ignored while `duration` is set. */
   speed: number
@@ -74,7 +116,13 @@ export declare class NativeLottieView extends View {
   duration: number | undefined
   /** Defaults to `true`. */
   loop: boolean
-  /** Starts playback once the animation is loaded. `true -> false` does not stop playback. Defaults to `false`. */
+  /**
+   * Defaults to `false`. Requests a start (through the one start path) from `progress`, or from 0
+   * when `progress >= 1`, only when: a composition finishes loading while `autoPlay` is `true`;
+   * `autoPlay` changes from `false` to `true`; or `progress` changes while `autoPlay` is `true`.
+   * Other commits and window entry do not restart a run that ended, was paused or was reset.
+   * `true -> false` does not stop playback.
+   */
   autoPlay: boolean
 
   /** Android only. Defaults to `false`. */
@@ -85,7 +133,7 @@ export declare class NativeLottieView extends View {
   enableSafeModeAndroid: boolean
   /** Android only. `true` uses a hardware layer, `false` a software layer. Defaults to `false`. */
   hardwareAccelerationAndroid: boolean
-  /** Caches parsed compositions by source. Defaults to `true`. */
+  /** Caches parsed compositions by source (see "Composition cache" above). Defaults to `true`. */
   cacheComposition: boolean
 
   /** Color overrides. An empty array clears all previously applied overrides. */
@@ -99,18 +147,27 @@ export declare class NativeLottieView extends View {
   onAnimationFinish: ((isCancelled: boolean) => void) | undefined
   /** Called when a source or a color filter cannot be loaded or applied. */
   onAnimationFailure: ((error: string) => void) | undefined
-  /** Called each time a composition finishes loading. */
+  /** Called each time a composition finishes loading and is shown, after the composition-dependent props apply. */
   onAnimationLoaded: (() => void) | undefined
 
   /**
-   * Plays the animation. A custom range needs both frames; when either is `undefined` the whole
-   * composition plays. `startFrame > endFrame` plays backwards. Deferred until the view is in a window.
+   * Plays the animation through the one start path, so it waits for a window and a composition.
+   * A custom range needs both frames; when either is `undefined` the whole composition plays from
+   * the current frame (iOS `play(completion:)`; Android restores the full min and max frames, then
+   * `resumeAnimation()`), with the sign of `effectiveSpeed`.
+   * With a range, the range sets the direction and the sign of `speed` is ignored.
+   * `startFrame > endFrame` plays backwards on both platforms:
+   * - iOS: `play(fromFrame:toFrame:loopMode:completion:)` with the frames as given and
+   *   `animationSpeed = |effectiveSpeed|`.
+   * - Android: `setMinAndMaxFrame(min, max)` (it throws when min > max), applied speed
+   *   `-|effectiveSpeed|` when reversed and `+|effectiveSpeed|` otherwise, then `playAnimation()`.
+   * The stored `speed` never changes. Later `speed`/`duration` changes keep the run's direction.
    */
   play(startFrame?: number, endFrame?: number): void
-  /** Stops playback and seeks to the start. Emits `onAnimationFinish(true)` when a run was in flight. */
+  /** Stops playback, seeks to the start and clears `pendingStart`. Emits `onAnimationFinish(true)` when a run was in flight. */
   reset(): void
-  /** Pauses at the current frame. Emits `onAnimationFinish(true)` when a run was in flight. */
+  /** Pauses at the current frame and clears `pendingStart`. Emits `onAnimationFinish(true)` when a run was in flight. */
   pause(): void
-  /** Resumes from the current frame, keeping any range from a prior `play(start, end)`. */
+  /** Continues from the current frame through the one start path, keeping the range and direction of a prior `play(start, end)`. */
   resume(): void
 }
