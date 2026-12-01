@@ -32,6 +32,7 @@ const nativePropSetters: {
   imageAssetsFolder: (view, value) => { view.imageAssetsFolder = value },
   progress: (view, value) => { view.progress = value ?? 0 },
   speed: (view, value) => { view.speed = value ?? 1 },
+  duration: (view, value) => { view.duration = value },
   loop: (view, value) => { view.loop = value ?? true },
   autoPlay: (view, value) => { view.autoPlay = value ?? false },
   enableMergePathsAndroidForKitKatAndAbove: (view, value) => { view.enableMergePathsAndroidForKitKatAndAbove = value ?? false },
@@ -166,12 +167,6 @@ export function LottieView({
     return null
   }
 
-  // Kept from v7: `duration` only applies to animation objects and the speed is rounded.
-  let effectiveSpeed = speed
-  if (duration !== undefined && duration !== 0 && typeof source === 'object' && 'fr' in source && source.fr) {
-    effectiveSpeed = Math.round(((source.op / source.fr) * 1000) / duration)
-  }
-
   // Every prop is always passed so a prop going from set to unset resets native to the default.
   return (
     <NativeLottieViewHost
@@ -185,7 +180,8 @@ export function LottieView({
       renderMode={renderMode}
       imageAssetsFolder={imageAssetsFolder}
       progress={progress}
-      speed={effectiveSpeed}
+      speed={speed}
+      duration={duration !== undefined && Number.isFinite(duration) && duration > 0 ? duration : undefined}
       loop={loop}
       autoPlay={autoPlay}
       enableMergePathsAndroidForKitKatAndAbove={enableMergePathsAndroidForKitKatAndAbove}

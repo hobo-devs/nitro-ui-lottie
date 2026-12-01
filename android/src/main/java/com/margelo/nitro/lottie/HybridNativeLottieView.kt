@@ -30,6 +30,7 @@ private constructor(
   override var imageAssetsFolder: String? = null
   override var progress: Double = 0.0
   override var speed: Double = 1.0
+  override var duration: Double? = null
   override var loop: Boolean = true
   override var autoPlay: Boolean = false
   override var enableMergePathsAndroidForKitKatAndAbove: Boolean = false

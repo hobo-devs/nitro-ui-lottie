@@ -70,6 +70,7 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   var imageAssetsFolder: String?
   var progress: Double = 0
   var speed: Double = 1
+  var duration: Double?
   var loop = true
   var autoPlay = false
   var enableMergePathsAndroidForKitKatAndAbove = false

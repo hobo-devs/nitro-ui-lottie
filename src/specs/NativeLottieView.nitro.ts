@@ -51,8 +51,18 @@ export declare class NativeLottieView extends View {
 
   /** Normalized progress from 0 to 1. Defaults to 0. */
   progress: number
-  /** Playback speed multiplier. Defaults to 1. */
+  /** Playback speed multiplier. Defaults to 1. Ignored while `duration` is set. */
   speed: number
+  /**
+   * Length of one run of the whole composition, in milliseconds. `undefined` means use `speed`.
+   * The wrapper sends only finite values greater than 0. When set, the effective speed is
+   * `compositionDurationMs / duration` for every source kind, and `speed` is ignored.
+   * `compositionDurationMs` is the real composition length, which already accounts for `ip`/`op`:
+   * iOS `animation.duration * 1000` (lottie-ios gives seconds), Android `composition.duration`
+   * (lottie-android gives milliseconds). Apply it with the other composition-dependent props, so a
+   * newly loaded composition and a changed `duration` both recompute it.
+   */
+  duration: number | undefined
   /** Defaults to `true`. */
   loop: boolean
   /** Starts playback once the animation is loaded. `true -> false` does not stop playback. Defaults to `false`. */
