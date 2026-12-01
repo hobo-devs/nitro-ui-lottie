@@ -9,9 +9,10 @@ Accepted
 v8 committed `nitrogen/generated/`, because its podspec, `build.gradle` and CMake files needed
 the generated files before any build step could run.
 
-In NitroUI, `nitro-ui prepare` runs Nitrogen when its inputs change. A NitroUI app does not need
-the generated files in git. The published package does need them: `Package.swift` compiles
-`nitrogen/generated/...`, and `package.json` maps `#nitro/*` to
+In NitroUI, `nitro-ui prepare` runs Nitrogen for each linked module when the generated files
+are missing or the specs, `nitro.json` or `package.json` change (`generateModules` in
+`nitro-ui-cli`). So the files do not need to be in git. The package still refers to them:
+`Package.swift` compiles `nitrogen/generated/...`, and `package.json` maps `#nitro/*` to
 `nitrogen/generated/shared/javascript/*.cjs`.
 
 ## Decision
@@ -21,7 +22,7 @@ the generated files in git. The published package does need them: `Package.swift
 - The publish workflow runs `bun run specs` and then `bun run typecheck` before it packs and
   publishes.
 - The `files` allowlist in `package.json` includes `nitrogen/generated`, so the published tarball
-  contains the bindings.
+  contains the bindings and is complete before an app runs `nitro-ui prepare`.
 
 ## Consequences
 
