@@ -66,10 +66,12 @@ export * from '#nitro/NativeLottieView'
  *   new run starts. Never for changes applied in `afterUpdate()` and never for window exit or entry.
  *
  * Composition cache (ADR 0015). With `cacheComposition`, cache parsed compositions in a bounded
- * cache with collision-free keys: the JSON string itself (not a 32-bit hash), or the resolved
- * asset name. iOS: `LottieAnimationCache.shared` (LRU, 100 entries) for names and JSON. Android:
- * lottie-android's `LottieCompositionCache` (LRU, 20 entries) through the factory `key`; pass
- * `null` when `cacheComposition` is `false`.
+ * cache with collision-free keys: the JSON string itself (not a 32-bit hash), the resolved
+ * asset name, or the resolved URL for `sourceURL` and `sourceDotLottieURI`. iOS:
+ * `LottieAnimationCache.shared` (LRU, 100 entries) for names, JSON and JSON URLs, and
+ * `DotLottieCache.sharedCache` for dotLottie URLs (ADR 0017). Android: lottie-android's
+ * `LottieCompositionCache` (LRU, 20 entries) through the factory `key`; pass `null` when
+ * `cacheComposition` is `false`.
  *
  * Callbacks (ADR 0014):
  * - Call each callback synchronously on the main thread when its event happens, also from inside
