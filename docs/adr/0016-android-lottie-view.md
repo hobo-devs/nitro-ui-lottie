@@ -1,0 +1,102 @@
+# 0016. Android Lottie view
+
+## Status
+
+Accepted
+
+## Context
+
+ADR 0015 and the spec doc comment set the behavior. This record gives the Android choices that
+they leave open, and what we checked in the lottie-android 6.7.1 sources and the Android 35 SDK
+sources.
+
+**Window exit and entry.** `View.dispatchDetachedFromWindow()` calls `onVisibilityAggregated(false)`
+when the view is shown. `ImageView.onVisibilityAggregated()` then calls
+`drawable.setVisible(false, false)` (target SDK N or later; the example app targets 36).
+`LottieDrawable.setVisible(false)` pauses a running animator and records
+`OnVisibleAction.RESUME`; `setVisible(true)` resumes it. `pauseAnimation()` sends neither cancel
+nor end. On attach, `onViewAttachedToWindow` listeners run before `onVisibilityAggregated(true)`.
+A drawable that is set while the view is detached is made invisible by `ImageView.updateDrawable()`.
+
+Two traps:
+
+- `LottieDrawable.clearComposition()` resets `onVisibleAction` only when the animator is running.
+  For a run suspended by window exit it stays `RESUME`, so the next attach would resume playback
+  on the new composition.
+- `LottieDrawable.pauseAnimation()` and `cancelAnimation()` set `onVisibleAction = NONE` when the
+  drawable is not visible. That cancels the library's restore.
+
+**Animator events.** `LottieValueAnimator.cancel()` sends cancel and then end. `playAnimation()`
+with animations turned off in system settings ends at once with an end event.
+
+**Color filters.** lottie-android never resolves a key path with two globstars in a row, so v7's
+`"$keypath.**"` gives `**.**` for the keypath `**`, which matches nothing. In 6.7.1, removing a
+`COLOR_FILTER` callback (`clearValueCallback`) sets the content's filter animation to `null`, and
+`draw()` then no longer sets the `Paint` color filter, so the old tint stays.
+
+## Decision
+
+**Window exit and entry** use the library mechanism. We add no code on exit. Entry runs only
+`pendingStart`. Checked on the emulator: a 14.8 s non-looping run that spent 8 s on another tab
+ended 19.9 s after its start, with no `onAnimationFinish` while away.
+
+- A source change calls `animationView.cancelAnimation()` before
+  `(drawable as? LottieDrawable)?.clearComposition()`, so a suspended run is not restored on the
+  new composition.
+- `play()`, `pause()` and `reset()` interrupt the run in flight with `pauseAnimation()` or
+  `cancelAnimation()`, which also cancels the restore of a suspended run.
+- A `pendingStart` run from `onViewAttachedToWindow` finds the drawable not yet visible. The
+  drawable records the start and runs it from `setVisible(true)` a moment later in the same
+  dispatch.
+
+**Run tracking.** One `runInFlight` flag is the finish latch. `play()`, `pause()`, `reset()` and a
+source change clear it before they call into Lottie, so the cancel and end events of our own calls
+find it `false`. The view listens only to `onAnimationEnd` and emits `false` when `runInFlight` is
+`true`. An `autoPlay` restart and `resume()` keep the run in flight and emit nothing.
+
+**Loading.** Each load creates a `LottieTask` and adds a success and a failure listener that check
+`loadGeneration`. The task, listeners and generation are stored before the listeners are added,
+because a finished task (a cache hit) calls the listener inside `addListener`. A source change and
+`dispose()` remove our listeners from the task: `LottieCompositionFactory` shares in-flight tasks
+by key between views. Every task gets our failure listener, so lottie's default listener (which
+throws for a parse error) is never used. We do not use `LottieAnimationView.setAnimation*`.
+
+Locations for `sourceURL` and `sourceDotLottieURI`:
+
+| Location | Loader | Cache key |
+| --- | --- | --- |
+| `http`, `https` | `fromUrl(context, url, key)`; `.lottie` URLs and zip content types load as archives | the URL |
+| `file://` or an absolute path | `fromZipStream` (dotLottie) or `fromJsonInputStream` (JSON) on a `FileInputStream`; both close the stream, also on a cache hit | the URL |
+| a relative path (no scheme) | `fromAsset`, which detects zip archives ("bundle-relative" on Android is `assets/`) | the resolved asset name |
+| any other scheme | `onAnimationFailure("Unsupported URL scheme ...")` | none |
+
+v7 looked up a dotLottie name in `res/raw`. NitroUI apps have no React Native asset pipeline, so
+that lookup is gone. Opening a local file happens on the main thread; parsing does not.
+
+**Props.** Setters only store. The four source setters set a dirty flag, so an unchanged JSON
+source costs no string compare per commit. Scale type, render mode, layer type and the merge-paths
+flag are set only when they change. `resizeMode: 'center'` maps to `ScaleType.CENTER` (no scaling),
+like lottie-ios `.center` and the NitroUI `Image`; v7 Android used `CENTER_INSIDE`.
+
+**Color filters.** The prop is converted once per change: a NaN or out-of-range color reports
+`onAnimationFailure` once and is skipped. The filters are installed on each new composition, and
+again after a merge-paths change, because `enableFeatureFlag` rebuilds the layers and their value
+callbacks. The key path is the keypath plus a trailing `**` when it does not end with one. A
+removed entry gets a callback whose value is `null`, which makes `draw()` call
+`paint.setColorFilter(null)`. Added entries are installed after the removals, so they win.
+
+**Text filters.** An empty array sets no `TextDelegate`, because any delegate switches text from
+glyphs to font rendering.
+
+## Consequences
+
+- Off-window cells do not animate, and a reused cell never restores the previous item's run.
+- A run that ends while animations are turned off in system settings reports
+  `onAnimationFinish(false)` at once.
+- `hardwareAccelerationAndroid: false` (the default) puts every Lottie view on a software layer,
+  as v7 did. This is costly for large views and lists. The spec keeps it for compatibility.
+- When `autoPlay` is `true`, the `autoPlay` start requested by a finished load replaces a `play()`
+  that was called earlier while the composition loaded. This follows the spec's "a newer start
+  replaces it".
+- An unused null-valued color callback stays on a removed key path until the next composition.
+  It has no visible effect.
