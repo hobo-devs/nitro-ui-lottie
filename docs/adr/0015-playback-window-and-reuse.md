@@ -1,0 +1,160 @@
+# 0015. Playback, window and cell reuse
+
+## Status
+
+Accepted
+
+## Context
+
+**Starts.** Phase 1 starts playback from two places on each platform: `applyCompositionDependent()`
+starts `autoPlay`, and the window-entry hook (`LottieContainerView.onMoveToWindow` on iOS,
+`OnAttachStateChangeListener` on Android) starts it again when the view is not playing. The spec
+said `play()` "waits until the view is in a window", but phase 1 does not defer it.
+
+lottie-ios 4.6.0 does not queue `play()` until the view has a window. `waitingToPlayAnimation`
+in `LottieAnimationView.swift` is never set to `true`, so `play()` adds the animation at once.
+With the Core Animation engine the layer can still report "not playing" at that point. The
+second start from `didMoveToWindow` then replaces the first run, and lottie-ios calls the first
+completion with `false`. That is the suspected `onAnimationFinish(true)` on iOS.
+
+**Window exit and entry.** Both libraries already pause a run when the view leaves the window and
+resume it when the view comes back, without a completion or end event:
+
+- iOS: with `backgroundBehavior = .pauseAndRestore`, `animationMovedToWindow()` calls
+  `updateAnimationForBackgroundState()`, which sets `ignoreDelegate`, removes the animation and
+  keeps the context. On entry, `updateInFlightAnimation()` adds it again with the same completion.
+- Android: `ImageView` sets its drawable invisible on detach. `LottieDrawable.setVisible(false)`
+  pauses a running animator and records `OnVisibleAction.RESUME`. `pauseAnimation()` sends
+  neither cancel nor end.
+
+**Native lists.** `List` (nitro-ui-renderer) renders each native cell as a React portal keyed by
+the native cell id. When UIKit or RecyclerView reuses a cell, `List.tsx` re-renders the same
+React subtree with the new item inside `renderer.flushSync`. A `LottieView` in a reused cell is
+not unmounted. It gets a prop update, usually with a new `source`. The native views get no
+prepare-for-reuse signal: `NativeListCell` (iOS) has no `prepareForReuse` override and the
+Android adapter only binds. The only signals are window exit and entry and `afterUpdate()`.
+Android RecyclerView detaches recycled views from the window. We have not checked whether
+UICollectionView removes cells in its reuse pool from the window or only hides them.
+
+**Reversed ranges.** lottie-ios plays `play(fromFrame:toFrame:)` with `fromFrame > toFrame`
+backwards. lottie-android 6.7.1 throws `IllegalArgumentException` from
+`LottieValueAnimator.setMinAndMaxFrames` when min > max, so v8's pass-through crashes on
+Android. v7 Android swapped the frames and called `reverseAnimationSpeed()`, which changed the
+stored speed for good.
+
+**Clearing.** Phase 1 Android calls `animationView.clearAnimation()`. That is
+`android.view.View.clearAnimation()`, which stops view animations and leaves the composition.
+`LottieAnimationView.clearComposition()` is private. `LottieDrawable.clearComposition()` is
+public.
+
+**Main-thread cost.** JSON is parsed on the main thread. While a list scrolls, a parse per bound
+cell causes dropped frames. Phase 1 Android uses `json.hashCode().toString()` as the cache key,
+which can collide, and phase 1 iOS does not cache JSON at all.
+
+- lottie-android: `LottieCompositionFactory` returns a finished `LottieTask` on a cache hit, and
+  its listener runs at once. On a miss it parses on its background executor and calls the
+  listener on the main thread. `LottieCompositionCache` is an `LruCache` with 20 entries.
+- lottie-ios: `LottieAnimationCache.shared` is a `DefaultAnimationCache`, an LRU cache with 100
+  entries keyed by `String`. `LottieAnimation.from(data:)` is a pure decode and can run off the
+  main thread.
+
+## Decision
+
+**One start path.** A start is `play()`, `resume()` or an `autoPlay` start. All go through one
+function:
+
+- If the view is in a window and a composition is loaded, start now.
+- Otherwise store the start in one `pendingStart` slot. A newer start replaces it. A replaced
+  start never ran, so it emits nothing.
+- `pendingStart` runs, and is cleared, at the first moment both conditions are true: on window
+  entry, or after a composition loads (end of `applyCompositionDependent()`).
+- `pause()`, `reset()` and a source change clear `pendingStart`.
+- Window entry runs `pendingStart` and nothing else. There is no separate `autoPlay` check on
+  window entry.
+
+"In a window" is `view.window != nil` on iOS (the container) and
+`animationView.isAttachedToWindow` on Android.
+
+**`autoPlay`** requests a start from `progress` (from 0 when `progress >= 1`) only when:
+
+1. a composition finishes loading while `autoPlay` is `true`,
+2. `autoPlay` changes from `false` to `true`, or
+3. `progress` changes while `autoPlay` is `true`.
+
+A commit that changes nothing of this does not restart a run that ended, was paused or was reset.
+Window entry does not either. `true -> false` does not stop playback. This differs from v8, which
+restarted a finished non-looping run on every commit.
+
+**Window exit and entry.** On exit a run in flight pauses at its frame, with no
+`onAnimationFinish`. On entry it continues. Both libraries do this already, so the port adds no
+code on exit. iOS keeps `backgroundBehavior = .pauseAndRestore`.
+
+**`play(startFrame, endFrame)`.** Both frames, or neither.
+
+- Neither: play the whole composition from the current frame, as v8 (iOS
+  `play(completion:)`; Android restores the full min and max frames, then `resumeAnimation()`).
+  The applied speed is `effectiveSpeed` with its sign.
+- Both: the range sets the direction. `start > end` plays backwards on both platforms. The sign
+  of `speed` is ignored for a range run.
+  - iOS: `play(fromFrame:toFrame:loopMode:completion:)` with the frames as given, and
+    `animationSpeed = |effectiveSpeed|` for that run.
+  - Android: `setMinAndMaxFrame(min(start, end), max(start, end))`, applied speed
+    `-|effectiveSpeed|` when reversed and `+|effectiveSpeed|` otherwise, then `playAnimation()`.
+- The stored `speed` prop never changes. `resume()` keeps the last range and its direction. A
+  later `speed` or `duration` change keeps the direction of the run in flight.
+
+**`onAnimationFinish`** is sent at most once per run:
+
+- `false` when a non-looping run reaches its end.
+- `true` for the run in flight when `play()`, `pause()` or `reset()` interrupts it, before a new
+  run starts.
+- Never for changes applied in `afterUpdate()` (source change or clear, an `autoPlay` restart,
+  `speed`, `duration` or `loop` changes) and never for window exit or entry.
+
+**Source change, including a rebind in a reused list cell.** In `afterUpdate()`:
+
+1. Increase `loadGeneration`, clear `pendingStart`, and reset the applied playback state so the
+   new composition starts from `progress`.
+2. End the current run without `onAnimationFinish`.
+3. Remove the old composition before the new load starts, so the old frame is never drawn. On a
+   cache hit the new composition is set in the same `afterUpdate()`.
+4. Drop a stale asynchronous result (ADR 0014).
+
+**Clearing the source** (no source prop set) does steps 1 to 3 and loads nothing. iOS sets
+`animationView.animation = nil`. Android calls `(animationView.drawable as? LottieDrawable)
+?.clearComposition()`, with `onAnimationFinish` suppressed for the cancel it causes.
+
+**Composition cache.** When `cacheComposition` is `true`, parsed compositions are cached with
+collision-free keys in a bounded cache:
+
+- JSON: the JSON string itself. Not a 32-bit hash.
+- Name: the resolved asset name.
+- iOS uses `LottieAnimationCache.shared` (LRU, 100 entries) for names and JSON.
+- Android uses lottie-android's `LottieCompositionCache` (LRU, 20 entries) through
+  `LottieCompositionFactory.fromJsonString(json, key)` and `fromAsset(context, name, key)`, with
+  `key = null` when `cacheComposition` is `false`.
+
+**Where parsing runs.** View updates stay synchronous. A cache hit is applied synchronously in
+`afterUpdate()`. A cache miss can parse off the main thread, if the result is applied on the main
+thread and only while its `loadGeneration` is current.
+
+- Android uses the `LottieCompositionFactory` task directly. Its listener and failure listener
+  check `loadGeneration`, then call `animationView.setComposition(composition)`. The port does not
+  use `LottieAnimationView.setAnimation*`, because that view gives no public way to cancel its
+  load when the source is cleared.
+- iOS parses on the main thread in phase 2b. Moving a cache miss to a background queue is allowed
+  by this record. Phase 3 measures it with the list demo. The cost is an empty frame until the
+  parse finishes.
+- The wrapper caches `JSON.stringify` per animation object in a `WeakMap`, so rows that share an
+  imported animation object serialize it once.
+
+## Consequences
+
+- One code path starts deferred playback, which removes the iOS double start.
+- Off-screen list cells do not animate on Android. On iOS this holds only if UICollectionView
+  takes cells in its reuse pool out of the window. Phase 3 must check it with the list demo; if
+  cells are only hidden, we need another signal.
+- A rebind shows the new animation, or nothing while it loads, but never the old frame.
+- Callbacks of the old source never reach the new item.
+- Android cache-miss loads finish in a later turn, so `onAnimationLoaded` can arrive after the
+  cell is on screen. The generation guard makes this safe.
