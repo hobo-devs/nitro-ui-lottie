@@ -1,4 +1,4 @@
-import { useImperativeHandle, useLayoutEffect, useMemo, useRef, type Ref } from 'react'
+import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { processColor, registerView, viewPropsSetters, type SharedViewProps } from 'nitro-ui-renderer'
 import type { View } from 'nitro-ui-renderer/hybrids'
 import type { LottieColorFilter } from './specs/LottieTypes'
@@ -110,6 +110,50 @@ function processColorFilters(filters: ColorFilter[]): LottieColorFilter[] {
 
 const noFilters: never[] = []
 
+type Callbacks = Pick<LottieViewProps, 'onAnimationFinish' | 'onAnimationFailure' | 'onAnimationLoaded'>
+
+/**
+ * Stable callbacks that the native view calls synchronously when an event happens (ADR 0014).
+ *
+ * On creation the renderer applies props, and native code can fire events, in React's render
+ * phase, before refs attach. Events that arrive before the first layout effect are queued and
+ * delivered from it, after `ref` is set, in the same main-thread turn. Later events go straight to
+ * the latest user callbacks. Events that arrive while unmounted are dropped.
+ */
+class NativeEvents {
+  latest: Callbacks = {}
+  private queue: (() => void)[] | undefined = []
+  private mounted = false
+
+  mount(): void {
+    this.mounted = true
+    const queued = this.queue
+    this.queue = undefined
+    if (queued !== undefined) for (const event of queued) event()
+  }
+
+  unmount(): void {
+    this.mounted = false
+  }
+
+  private deliver(event: () => void): void {
+    if (this.queue !== undefined) this.queue.push(event)
+    else if (this.mounted) event()
+  }
+
+  readonly onAnimationFinish = (isCancelled: boolean): void => {
+    this.deliver(() => this.latest.onAnimationFinish?.(isCancelled))
+  }
+
+  readonly onAnimationFailure = (error: string): void => {
+    this.deliver(() => this.latest.onAnimationFailure?.(error))
+  }
+
+  readonly onAnimationLoaded = (): void => {
+    this.deliver(() => this.latest.onAnimationLoaded?.())
+  }
+}
+
 /** Renders a Lottie animation with lottie-ios / lottie-android. */
 export function LottieView({
   ref,
@@ -144,20 +188,31 @@ export function LottieView({
     resume: () => { nativeRef.current?.resume() },
   }), [])
 
-  // Native holds these JS functions. Clear them on unmount so a callback that captures the view
-  // cannot keep it alive (the renderer does not dispose deleted views).
+  // Assigned during render: a rebind commit can fire a native event from `commitUpdate`, before
+  // any effect of that commit runs, and it must reach the callbacks of that commit.
+  const [events] = useState(() => new NativeEvents())
+  events.latest = { onAnimationFinish, onAnimationFailure, onAnimationLoaded }
+
+  // Declared after `useImperativeHandle`, so `ref` is set when queued events are delivered.
+  // Native holds the event functions. Clear them on unmount so a user callback that captures the
+  // view cannot keep it alive (the renderer does not dispose deleted views); set them again if
+  // React mounts the same instance again.
   useLayoutEffect(() => {
     const view = nativeRef.current
-    if (view === null) return
-    view.onAnimationFinish = onAnimationFinish
-    view.onAnimationFailure = onAnimationFailure
-    view.onAnimationLoaded = onAnimationLoaded
+    if (view !== null) {
+      view.onAnimationFinish = events.onAnimationFinish
+      view.onAnimationFailure = events.onAnimationFailure
+      view.onAnimationLoaded = events.onAnimationLoaded
+    }
+    events.mount()
     return () => {
+      events.unmount()
+      if (view === null) return
       view.onAnimationFinish = undefined
       view.onAnimationFailure = undefined
       view.onAnimationLoaded = undefined
     }
-  }, [onAnimationFinish, onAnimationFailure, onAnimationLoaded])
+  }, [events])
 
   const sources = useMemo(() => (source == null ? undefined : parseSource(source)), [source])
   const processedColorFilters = useMemo(() => processColorFilters(colorFilters), [colorFilters])
@@ -192,9 +247,9 @@ export function LottieView({
       colorFilters={processedColorFilters}
       textFiltersAndroid={textFiltersAndroid}
       textFiltersIOS={textFiltersIOS}
-      onAnimationFinish={onAnimationFinish}
-      onAnimationFailure={onAnimationFailure}
-      onAnimationLoaded={onAnimationLoaded}
+      onAnimationFinish={events.onAnimationFinish}
+      onAnimationFailure={events.onAnimationFailure}
+      onAnimationLoaded={events.onAnimationLoaded}
     />
   )
 }

@@ -1,13 +1,12 @@
 package com.margelo.nitro.lottie
 
 import android.animation.Animator
-import android.util.Log
 import android.view.View
 import android.widget.ImageView
 import com.airbnb.lottie.LottieAnimationView
 import com.airbnb.lottie.LottieDrawable
 import com.margelo.nitro.core.Callback
-import com.margelo.nitro.core.callSync
+import com.margelo.nitro.core.callOnUI
 import com.margelo.nitro.renderer.AndroidHost
 import com.margelo.nitro.renderer.NativeView
 import com.margelo.nitro.renderer.ViewOperations
@@ -76,7 +75,7 @@ private constructor(
     animationView.addLottieOnCompositionLoadedListener {
       applyCompositionDependent()
       val callback = onAnimationLoaded ?: return@addLottieOnCompositionLoadedListener
-      report { callback.callSync() }
+      callback.callOnUI()
     }
     animationView.addOnAttachStateChangeListener(
       object : View.OnAttachStateChangeListener {
@@ -155,20 +154,12 @@ private constructor(
     if (finishEmittedForRun) return
     finishEmittedForRun = true
     val callback = onAnimationFinish ?: return
-    report { callback.callSync(isCancelled) }
+    callback.callOnUI(isCancelled)
   }
 
   private fun emitFailure(message: String) {
     val callback = onAnimationFailure ?: return
-    report { callback.callSync(message) }
-  }
-
-  private inline fun report(body: () -> Unit) {
-    try {
-      body()
-    } catch (error: Throwable) {
-      Log.e(TAG, "A Lottie callback threw.", error)
-    }
+    callback.callOnUI(message)
   }
 
   override fun play(startFrame: Double?, endFrame: Double?) {
@@ -200,8 +191,6 @@ private constructor(
   }
 
   companion object : HybridNativeLottieViewSpec.Companion {
-    private const val TAG = "NitroLottie"
-
     override fun constructor(): HybridNativeLottieView {
       val view = LottieAnimationView(AndroidHost.context)
       return HybridNativeLottieView(view, ViewState(view))
