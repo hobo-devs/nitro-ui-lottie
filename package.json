@@ -1,0 +1,13 @@
+{
+  "name": "nitro-ui-lottie-repo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "install:example": "bun install --cwd example",
+    "prepare:example": "bun run --cwd example nitro-ui prepare",
+    "typecheck": "bun run --cwd example typecheck",
+    "specs": "bun run --cwd packages/nitro-ui-lottie specs",
+    "ios": "bun run --cwd example ios",
+    "android": "bun run --cwd example android"
+  }
+}
