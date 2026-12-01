@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (pending maintainer confirmation)
+Accepted
 
 ## Context
 
