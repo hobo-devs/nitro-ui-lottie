@@ -28,8 +28,9 @@ window and resume it when the view comes back, without a completion or end event
   keeps the context. On entry, `updateInFlightAnimation()` adds it again with the same completion.
 - Android: `LottieDrawable.setVisible(false)` pauses a running animator and records
   `OnVisibleAction.RESUME`; `setVisible(true)` resumes it (checked in the 6.7.1 bytecode).
-  `pauseAnimation()` sends neither cancel nor end. We expect `ImageView` to make its drawable
-  invisible on detach (`onVisibilityAggregated`), but we did not check the Android source.
+  `pauseAnimation()` sends neither cancel nor end. `ImageView` makes its drawable invisible on
+  detach through `onVisibilityAggregated` (checked in the Android SDK source and on the emulator;
+  see ADR 0016).
 
 **Native lists.** `List` (nitro-ui-renderer) renders each native cell as a React portal keyed by
 the native cell id. When UIKit or RecyclerView reuses a cell, `List.tsx` re-renders the same
