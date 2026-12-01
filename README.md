@@ -65,6 +65,11 @@ Host dotLottie files remotely or bundle them natively and refer to them by name 
   `useNativeLooping`, `onAnimationLoop`) are not available.
 - `LottieView` is a function component. The ref exposes `play`, `pause`, `resume` and `reset`.
 - `LottieView` is a named export as well as the default export.
+- Breaking: `autoPlay` with `loop` and a `progress` seeks to `progress`, then loops the whole
+  composition. v8 looped only from `progress` to the end. Use `play(startFrame, endFrame)` for a
+  part of the animation.
+- `resume()` while a run is in flight (also one paused because the view left the window) does
+  nothing and sends no event.
 
 ## Development
 
