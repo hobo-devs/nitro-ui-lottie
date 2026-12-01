@@ -68,8 +68,11 @@ which can collide, and phase 1 iOS does not cache JSON at all.
 function:
 
 - If the view is in a window and a composition is loaded, start now.
-- Otherwise store the start in one `pendingStart` slot. A newer start replaces it. A replaced
-  start never ran, so it emits nothing.
+- Otherwise store the start in one `pendingStart` slot. An explicit start (`play()`, `resume()`)
+  replaces any earlier one. An `autoPlay` start replaces only an earlier `autoPlay` start, never an
+  explicit one: the app's own call wins. A replaced start never ran, so it emits nothing.
+- When a composition loads while an explicit start is pending, that start runs and `autoPlay`
+  requests no start of its own. With nothing pending, `autoPlay` requests its start as usual.
 - `pendingStart` runs, and is cleared, at the first moment both conditions are true: on window
   entry, or after a composition loads (end of `applyCompositionDependent()`).
 - `pause()`, `reset()` and a source change clear `pendingStart`.
