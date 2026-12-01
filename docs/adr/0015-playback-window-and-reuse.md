@@ -96,6 +96,11 @@ A commit that changes nothing of this does not restart a run that ended, was pau
 Window entry does not either. `true -> false` does not stop playback. This differs from v8, which
 restarted a finished non-looping run on every commit.
 
+An `autoPlay` start seeks to `progress`, then plays the whole composition. With `loop`, every
+later loop plays the whole composition too, from its first frame. v8 played from `progress` to the
+end (`play(fromProgress:toProgress: 1)`), so it looped only that part. The maintainer confirmed
+this as an intended breaking change.
+
 **Window exit and entry.** On exit a run in flight pauses at its frame, with no
 `onAnimationFinish`. On entry it continues. This is the required result. The expected mechanism is
 the library (iOS keeps `backgroundBehavior = .pauseAndRestore`). Each native agent verifies it,
@@ -119,6 +124,10 @@ and does not depend on the library's completion for an interrupted run.
     `-|effectiveSpeed|` when reversed and `+|effectiveSpeed|` otherwise, then `playAnimation()`.
 - The stored `speed` prop never changes. `resume()` keeps the last range and its direction. A
   later `speed` or `duration` change keeps the direction of the run in flight.
+
+**`resume()` with a run in flight** does nothing and sends no event, on both platforms. This also
+holds for a run suspended by window exit: the run continues on window entry, as before. The
+maintainer confirmed this rule.
 
 **`onAnimationFinish`** is sent at most once per run:
 
@@ -175,3 +184,6 @@ thread and only while its `loadGeneration` is current.
 - Callbacks of the old source never reach the new item.
 - Android cache-miss loads finish in a later turn, so `onAnimationLoaded` can arrive after the
   cell is on screen. The generation guard makes this safe.
+- Breaking change from v8: `autoPlay` with `loop` and a non-zero `progress` loops the whole
+  composition, not only the part from `progress` to the end. An app that needs the old result can
+  call `play(startFrame, endFrame)` with the frame range it wants.
