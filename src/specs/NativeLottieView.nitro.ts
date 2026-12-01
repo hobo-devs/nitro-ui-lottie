@@ -44,7 +44,10 @@ export * from '#nitro/NativeLottieView'
  * `animationView.isAttachedToWindow` on Android.
  * - One start path. `play()`, `resume()` and an `autoPlay` start all call one function. It starts
  *   now when the view is in a window and a composition is loaded. Otherwise it stores the start in
- *   one `pendingStart` slot, replacing an earlier one (which emits nothing). `pendingStart` runs
+ *   one `pendingStart` slot. An explicit start (`play()`, `resume()`) replaces any earlier one; an
+ *   `autoPlay` start replaces only an earlier `autoPlay` start and never an explicit one. A
+ *   replaced start emits nothing. When a composition loads with an explicit start pending, that
+ *   start runs and `autoPlay` requests nothing. `pendingStart` runs
  *   and is cleared on window entry or after a composition loads, at the first moment both
  *   conditions are true. Window entry runs `pendingStart` and nothing else. `pause()`, `reset()`
  *   and a source change clear it. lottie-ios 4.6.0 does not queue `play()` until a window, so this
