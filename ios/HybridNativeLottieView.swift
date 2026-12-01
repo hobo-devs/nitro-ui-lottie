@@ -185,7 +185,7 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     do {
       try callback.callSync(arguments)
     } catch {
-      print("nitro-ui-lottie: callback threw: \(error)")
+      UIErrorHandler.report(error)
     }
   }
 

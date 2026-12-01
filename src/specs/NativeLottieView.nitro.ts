@@ -24,9 +24,18 @@ export * from '#nitro/NativeLottieView'
  * - The wrapper always sends every prop with its default applied, so initial native values only
  *   matter before the first `afterUpdate()`.
  * - Source precedence when more than one is set: json > name > dotLottie > url.
- * - Callbacks may fire during `afterUpdate()`. On creation the renderer applies props in React's
- *   render phase, before refs attach, so a synchronous load (iOS JSON) reports `onAnimationLoaded`
- *   before the wrapper's ref exists. Implementations must not rely on the ref inside callbacks.
+ *
+ * Callbacks (ADR 0014):
+ * - Call each callback synchronously on the main thread when its event happens, also from inside
+ *   `afterUpdate()` or a method. Never post a callback to a later main-loop turn. The wrapper
+ *   queues events that arrive before its refs attach and delivers them from a layout effect.
+ * - Read the callback property when the event happens. It is `undefined` after unmount.
+ * - Keep a `loadGeneration` counter and increase it on every source change, including a clear.
+ *   Apply and report an asynchronous load result (success or failure) only when its generation is
+ *   still current. Drop a stale result without a callback.
+ * - iOS: `do { try callback.callSync(arguments) } catch { UIErrorHandler.report(error) }`.
+ * - Android: `callback.callOnUI(arguments)` (`com.margelo.nitro.core`). It wraps `callSync` in
+ *   `RuntimeResources.whenActive` and reports errors to `GlobalErrorHandler`.
  */
 @iOS({ language: 'swift', implementation: { className: 'HybridNativeLottieView' } })
 @Android({ language: 'kotlin', implementation: { className: 'HybridNativeLottieView' } })
