@@ -1,29 +1,63 @@
 package com.margelo.nitro.lottie
 
 import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.net.Uri
 import android.view.View
 import android.widget.ImageView
 import com.airbnb.lottie.LottieAnimationView
+import com.airbnb.lottie.LottieComposition
+import com.airbnb.lottie.LottieCompositionFactory
 import com.airbnb.lottie.LottieDrawable
+import com.airbnb.lottie.LottieFeatureFlag
+import com.airbnb.lottie.LottieListener
+import com.airbnb.lottie.LottieProperty
+import com.airbnb.lottie.LottieTask
+import com.airbnb.lottie.RenderMode
+import com.airbnb.lottie.SimpleColorFilter
+import com.airbnb.lottie.TextDelegate
+import com.airbnb.lottie.model.KeyPath
+import com.airbnb.lottie.value.LottieValueCallback
 import com.margelo.nitro.core.Callback
 import com.margelo.nitro.core.callOnUI
 import com.margelo.nitro.renderer.AndroidHost
 import com.margelo.nitro.renderer.NativeView
 import com.margelo.nitro.renderer.ViewOperations
 import com.margelo.nitro.renderer.ViewState
+import java.io.File
+import java.io.FileInputStream
+import java.util.zip.ZipInputStream
+import kotlin.math.abs
 
-// Phase 1: sources (json, name), resizeMode, loop, speed, autoPlay, progress and the imperative
-// methods work. Every other prop is stored only. Setters store; afterUpdate() applies.
-// JavaScript runs on the main Looper, so nothing here posts to another thread.
+// The contract is the doc comment in src/specs/NativeLottieView.nitro.ts (ADRs 0014, 0015, 0016).
+// Everything runs on the main Looper: setters store, afterUpdate() applies, methods act at once.
+// Only a composition cache miss parses off the main thread, inside LottieCompositionFactory.
 class HybridNativeLottieView
 private constructor(
   private val animationView: LottieAnimationView,
   override val nativeState: ViewState,
 ) : HybridNativeLottieViewSpec(), NativeView, ViewOperations by nativeState {
   override var sourceName: String? = null
+    set(value) {
+      if (field != value) sourceDirty = true
+      field = value
+    }
   override var sourceJson: String? = null
+    set(value) {
+      // String.equals checks identity first; the wrapper sends the same string while unchanged.
+      if (field != value) sourceDirty = true
+      field = value
+    }
   override var sourceURL: String? = null
+    set(value) {
+      if (field != value) sourceDirty = true
+      field = value
+    }
   override var sourceDotLottieURI: String? = null
+    set(value) {
+      if (field != value) sourceDirty = true
+      field = value
+    }
   override var resizeMode: LottieResizeMode = LottieResizeMode.CONTAIN
   override var renderMode: LottieRenderMode = LottieRenderMode.AUTOMATIC
   override var imageAssetsFolder: String? = null
@@ -38,7 +72,15 @@ private constructor(
   override var hardwareAccelerationAndroid: Boolean = false
   override var cacheComposition: Boolean = true
   override var colorFilters: Array<LottieColorFilter> = emptyArray()
+    set(value) {
+      field = value
+      colorFiltersDirty = true
+    }
   override var textFiltersAndroid: Array<LottieTextFilterAndroid> = emptyArray()
+    set(value) {
+      field = value
+      textFiltersDirty = true
+    }
   override var textFiltersIOS: Array<LottieTextFilterIOS> = emptyArray()
   override var onAnimationFinish: Callback<(isCancelled: Boolean) -> Unit>? = null
   override var onAnimationFailure: Callback<(error: String) -> Unit>? = null
@@ -46,66 +88,226 @@ private constructor(
 
   private sealed interface Source {
     data class Json(val value: String) : Source
+
     data class Name(val value: String) : Source
+
     data class DotLottie(val value: String) : Source
+
     data class Url(val value: String) : Source
   }
 
-  private var appliedSource: Source? = null
-  private var appliedProgress = 0.0
-  private var finishEmittedForRun = false
+  /** A start that waits for a window and a composition (the one start path). */
+  private sealed interface Start {
+    data class Range(val startFrame: Double, val endFrame: Double) : Start
+
+    data object Whole : Start
+
+    data object Resume : Start
+
+    data object AutoPlay : Start
+  }
+
+  private enum class Direction { FROM_SPEED, FORWARD, BACKWARD }
+
+  // Sources and loading.
+  private var sourceDirty = false
+  private var loadGeneration = 0L
+  private var loadTask: LottieTask<LottieComposition>? = null
+  private var loadSuccess: LottieListener<LottieComposition>? = null
+  private var loadFailure: LottieListener<Throwable>? = null
+
+  // Playback.
+  private var pendingStart: Start? = null
+  private var runInFlight = false
+  private var direction = Direction.FROM_SPEED
+  private var previousProgress = 0.0
+  private var previousAutoPlay = false
+
+  // Applied values of props that are costly or stateful to set again.
+  private var appliedScaleType: ImageView.ScaleType? = null
+  private var appliedRenderMode: RenderMode? = null
+  private var appliedLayerType = -1
+  private var appliedMergePaths = false
+  private var colorFiltersDirty = false
+  private var textFiltersDirty = false
+  private var desiredColorFilters: List<Pair<KeyPath, Int>> = emptyList()
+  private var installedColorKeyPaths: List<KeyPath> = emptyList()
+  private var colorFiltersNeedInstall = false
+  private var textDelegateSet = false
+
+  private val animatorListener =
+    object : AnimatorListenerAdapter() {
+      // Every cancel is followed by an end. Our own cancels clear runInFlight first, so only a
+      // natural end of a run we started reaches the callback.
+      override fun onAnimationEnd(animation: Animator) {
+        if (!runInFlight) return
+        runInFlight = false
+        emitFinish(false)
+      }
+    }
+
+  // Window exit and entry. LottieDrawable.setVisible(false), called by ImageView's
+  // onVisibilityAggregated on detach, pauses a running animator and resumes it on attach, without
+  // cancel or end events. So exit needs no code, and entry only runs pendingStart (ADR 0016).
+  private val attachListener =
+    object : View.OnAttachStateChangeListener {
+      override fun onViewAttachedToWindow(view: View) = runPendingStartIfReady()
+
+      override fun onViewDetachedFromWindow(view: View) = Unit
+    }
 
   init {
     nativeState.bind(this)
     animationView.scaleType = ImageView.ScaleType.FIT_CENTER
-    animationView.addAnimatorListener(
-      object : Animator.AnimatorListener {
-        override fun onAnimationStart(animation: Animator) {
-          finishEmittedForRun = false
-        }
-
-        override fun onAnimationCancel(animation: Animator) = emitFinish(true)
-
-        override fun onAnimationEnd(animation: Animator) = emitFinish(false)
-
-        override fun onAnimationRepeat(animation: Animator) = Unit
-      },
-    )
-    animationView.setFailureListener { error -> emitFailure(error.message ?: error.toString()) }
-    animationView.addLottieOnCompositionLoadedListener {
-      applyCompositionDependent()
-      val callback = onAnimationLoaded ?: return@addLottieOnCompositionLoadedListener
-      callback.callOnUI()
-    }
-    animationView.addOnAttachStateChangeListener(
-      object : View.OnAttachStateChangeListener {
-        override fun onViewAttachedToWindow(view: View) = startAutoPlayIfNeeded()
-
-        override fun onViewDetachedFromWindow(view: View) = Unit
-      },
-    )
+    animationView.addAnimatorListener(animatorListener)
+    animationView.addOnAttachStateChangeListener(attachListener)
   }
 
   override fun afterUpdate() {
     nativeState.afterUpdate()
-    animationView.scaleType =
+    applyIndependentProps()
+
+    val progressChanged = progress != previousProgress
+    val autoPlayTurnedOn = autoPlay && !previousAutoPlay
+    previousProgress = progress
+    previousAutoPlay = autoPlay
+
+    if (sourceDirty) {
+      sourceDirty = false
+      // A cache hit loads synchronously and applies the composition-dependent props from there.
+      changeSource(currentSource())
+      return
+    }
+    if (animationView.composition == null) return
+    applyCompositionDependent(seek = progressChanged)
+    if (autoPlay && (progressChanged || autoPlayTurnedOn)) requestStart(Start.AutoPlay)
+  }
+
+  // ---- Props ----
+
+  private fun applyIndependentProps() {
+    val scaleType =
       when (resizeMode) {
         LottieResizeMode.COVER -> ImageView.ScaleType.CENTER_CROP
         LottieResizeMode.CONTAIN -> ImageView.ScaleType.FIT_CENTER
-        LottieResizeMode.CENTER -> ImageView.ScaleType.CENTER_INSIDE
+        LottieResizeMode.CENTER -> ImageView.ScaleType.CENTER
       }
-    animationView.setCacheComposition(cacheComposition)
+    if (scaleType != appliedScaleType) {
+      animationView.scaleType = scaleType
+      appliedScaleType = scaleType
+    }
 
-    val source = pendingSource()
-    if (source != appliedSource) {
-      appliedSource = source
-      load(source)
-    } else {
-      applyCompositionDependent()
+    val nativeRenderMode =
+      when (renderMode) {
+        LottieRenderMode.AUTOMATIC -> RenderMode.AUTOMATIC
+        LottieRenderMode.HARDWARE -> RenderMode.HARDWARE
+        LottieRenderMode.SOFTWARE -> RenderMode.SOFTWARE
+      }
+    if (nativeRenderMode != appliedRenderMode) {
+      animationView.renderMode = nativeRenderMode
+      appliedRenderMode = nativeRenderMode
+    }
+
+    val layerType = if (hardwareAccelerationAndroid) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_SOFTWARE
+    if (layerType != appliedLayerType) {
+      animationView.setLayerType(layerType, null)
+      appliedLayerType = layerType
+    }
+
+    if (enableMergePathsAndroidForKitKatAndAbove != appliedMergePaths) {
+      appliedMergePaths = enableMergePathsAndroidForKitKatAndAbove
+      // A change rebuilds the composition layers, which drops their value callbacks.
+      animationView.enableFeatureFlag(LottieFeatureFlag.MergePathsApi19, appliedMergePaths)
+      installedColorKeyPaths = emptyList()
+      colorFiltersNeedInstall = true
+    }
+    animationView.setApplyingOpacityToLayersEnabled(applyOpacityToLayersAndroid)
+    animationView.setSafeMode(enableSafeModeAndroid)
+    // Read when the image asset manager is created, after a composition is set.
+    animationView.imageAssetsFolder = imageAssetsFolder
+
+    if (textFiltersDirty) {
+      textFiltersDirty = false
+      applyTextFilters()
+    }
+    if (colorFiltersDirty) {
+      colorFiltersDirty = false
+      resolveColorFilters()
+      colorFiltersNeedInstall = true
     }
   }
 
-  private fun pendingSource(): Source? {
+  // An empty array sets no delegate: any delegate switches text from glyphs to font rendering.
+  private fun applyTextFilters() {
+    if (textFiltersAndroid.isEmpty()) {
+      if (!textDelegateSet) return
+      animationView.setTextDelegate(null)
+      textDelegateSet = false
+    } else {
+      val delegate = TextDelegate(animationView)
+      for (filter in textFiltersAndroid) delegate.setText(filter.find, filter.replace)
+      animationView.setTextDelegate(delegate)
+      textDelegateSet = true
+    }
+    animationView.invalidate()
+  }
+
+  /** Converts the prop once per change and reports the entries whose color JS could not resolve. */
+  private fun resolveColorFilters() {
+    val resolved = ArrayList<Pair<KeyPath, Int>>(colorFilters.size)
+    for (filter in colorFilters) {
+      val argb = rgbaToArgb(filter.color)
+      if (argb == null) {
+        emitFailure("Could not resolve the colorFilters color for keypath \"${filter.keypath}\".")
+        continue
+      }
+      val keys = "${filter.keypath}.**".split('.').filter { it.isNotEmpty() }
+      resolved.add(KeyPath(*keys.toTypedArray()) to argb)
+    }
+    desiredColorFilters = resolved
+  }
+
+  private fun installColorFiltersIfNeeded() {
+    if (!colorFiltersNeedInstall) return
+    colorFiltersNeedInstall = false
+    val desiredKeyPaths = desiredColorFilters.map { it.first }
+    for (keyPath in installedColorKeyPaths) {
+      if (keyPath !in desiredKeyPaths) animationView.clearValueCallback(keyPath, LottieProperty.COLOR_FILTER)
+    }
+    for ((keyPath, argb) in desiredColorFilters) {
+      animationView.addValueCallback(keyPath, LottieProperty.COLOR_FILTER, LottieValueCallback(SimpleColorFilter(argb)))
+    }
+    installedColorKeyPaths = desiredKeyPaths
+  }
+
+  /** Composition-dependent props. Call only with a composition, so lottie queues nothing. */
+  private fun applyCompositionDependent(seek: Boolean) {
+    animationView.repeatCount = if (loop) LottieDrawable.INFINITE else 0
+    applySpeed()
+    installColorFiltersIfNeeded()
+    if (seek) animationView.progress = progress.toFloat()
+  }
+
+  private fun effectiveSpeed(composition: LottieComposition): Float {
+    val duration = duration ?: return speed.toFloat()
+    return (composition.duration / duration).toFloat()
+  }
+
+  /** A range run keeps its direction; otherwise the sign of the effective speed sets it. */
+  private fun applySpeed() {
+    val composition = animationView.composition ?: return
+    val value = effectiveSpeed(composition)
+    animationView.speed =
+      when (direction) {
+        Direction.FROM_SPEED -> value
+        Direction.FORWARD -> abs(value)
+        Direction.BACKWARD -> -abs(value)
+      }
+  }
+
+  // ---- Sources ----
+
+  private fun currentSource(): Source? {
     sourceJson?.let { return Source.Json(it) }
     sourceName?.let { return Source.Name(it) }
     sourceDotLottieURI?.let { return Source.DotLottie(it) }
@@ -113,84 +315,219 @@ private constructor(
     return null
   }
 
-  private fun load(source: Source?) {
-    when (source) {
-      null -> animationView.clearAnimation()
-      // The composition-loaded listener applies the composition-dependent props.
-      is Source.Json -> animationView.setAnimationFromJson(source.value, if (cacheComposition) source.value.hashCode().toString() else null)
-      is Source.Name -> {
-        val name = if (source.value.contains('.')) source.value else "${source.value}.json"
-        animationView.setAnimation(name)
+  private fun changeSource(source: Source?) {
+    loadGeneration++
+    pendingStart = null
+    // Ends the run without onAnimationFinish: the cancel below finds runInFlight false.
+    runInFlight = false
+    direction = Direction.FROM_SPEED
+    cancelLoad()
+    // cancelAnimation() also resets the drawable's restore-on-visible for a suspended run, which
+    // clearComposition() alone keeps when the animator is paused.
+    animationView.cancelAnimation()
+    (animationView.drawable as? LottieDrawable)?.clearComposition()
+    installedColorKeyPaths = emptyList()
+    colorFiltersNeedInstall = true
+    if (source == null) return
+
+    val generation = loadGeneration
+    val task =
+      try {
+        createTask(source)
+      } catch (error: Exception) {
+        emitFailure("Could not load ${describe(source)}: ${error.message ?: error}")
+        return
       }
-      // Phase 2: remote and dotLottie loading.
-      is Source.DotLottie, is Source.Url -> emitFailure("URL and dotLottie sources are not implemented yet")
+    val success = LottieListener<LottieComposition> { composition ->
+      if (generation == loadGeneration) onCompositionLoaded(composition)
+    }
+    val failure = LottieListener<Throwable> { error ->
+      if (generation == loadGeneration) {
+        cancelLoad()
+        emitFailure("Could not load ${describe(source)}: ${error.message ?: error}")
+      }
+    }
+    // Store first: on a cache hit, addListener calls the listener before it returns.
+    loadTask = task
+    loadSuccess = success
+    loadFailure = failure
+    task.addListener(success)
+    // A cache hit already ran onCompositionLoaded(), which cleared loadTask.
+    if (loadTask === task) task.addFailureListener(failure)
+  }
+
+  private fun createTask(source: Source): LottieTask<LottieComposition> {
+    val context = animationView.context
+    val cache = cacheComposition
+    return when (source) {
+      is Source.Json -> LottieCompositionFactory.fromJsonString(source.value, if (cache) source.value else null)
+      is Source.Name -> {
+        val name = assetName(source.value)
+        LottieCompositionFactory.fromAsset(context, name, if (cache) name else null)
+      }
+      is Source.Url -> fromLocation(source.value, archive = false)
+      is Source.DotLottie -> fromLocation(source.value, archive = true)
     }
   }
 
-  private fun applyCompositionDependent() {
-    if (animationView.composition == null) return
-    animationView.repeatCount = if (loop) LottieDrawable.INFINITE else 0
-    animationView.speed = speed.toFloat()
-    val progressChanged = progress != appliedProgress
-    appliedProgress = progress
-    if (progressChanged) animationView.progress = progress.toFloat()
-    if (autoPlay && (!animationView.isAnimating || progressChanged)) startPlayback()
+  /** http(s) loads through lottie's network fetcher; `file://` and absolute paths are files; other scheme-less paths are assets. */
+  private fun fromLocation(location: String, archive: Boolean): LottieTask<LottieComposition> {
+    val context = animationView.context
+    val key = if (cacheComposition) location else null
+    val scheme = Uri.parse(location).scheme?.lowercase()
+    return when {
+      scheme == "http" || scheme == "https" -> LottieCompositionFactory.fromUrl(context, location, key)
+      scheme == "file" || (scheme == null && location.startsWith("/")) -> {
+        val path = if (scheme == "file") Uri.parse(location).path ?: location else location
+        // Both factory calls close the stream, also on a cache hit.
+        val stream = FileInputStream(File(path))
+        if (archive) LottieCompositionFactory.fromZipStream(context, ZipInputStream(stream), key)
+        else LottieCompositionFactory.fromJsonInputStream(stream, key)
+      }
+      scheme == null -> {
+        val name = assetName(location)
+        LottieCompositionFactory.fromAsset(context, name, if (cacheComposition) name else null)
+      }
+      else -> throw IllegalArgumentException("Unsupported URL scheme \"$scheme\"")
+    }
   }
 
-  private fun startAutoPlayIfNeeded() {
-    if (!autoPlay || animationView.composition == null || animationView.isAnimating) return
-    startPlayback()
+  private fun assetName(name: String): String = if (name.contains('.')) name else "$name.json"
+
+  private fun describe(source: Source): String =
+    when (source) {
+      is Source.Json -> "the animation JSON"
+      is Source.Name -> "asset \"${assetName(source.value)}\""
+      is Source.Url -> "URL \"${source.value}\""
+      is Source.DotLottie -> "dotLottie \"${source.value}\""
+    }
+
+  /** Removes our listeners from the current task. A task can be shared by several views. */
+  private fun cancelLoad() {
+    val task = loadTask ?: return
+    loadSuccess?.let(task::removeListener)
+    loadFailure?.let(task::removeFailureListener)
+    loadTask = null
+    loadSuccess = null
+    loadFailure = null
   }
 
-  // resumeAnimation() continues from the current frame, so the progress prop survives the start.
-  private fun startPlayback() {
-    if (animationView.progress >= 1f) animationView.progress = 0f
-    finishEmittedForRun = false
-    animationView.resumeAnimation()
+  private fun onCompositionLoaded(composition: LottieComposition) {
+    cancelLoad()
+    animationView.setComposition(composition)
+    // The animator keeps the previous frame across compositions: always seek to `progress`.
+    applyCompositionDependent(seek = true)
+    if (autoPlay) requestStart(Start.AutoPlay) else runPendingStartIfReady()
+    // A start above can emit nothing, so the generation is still the one that loaded.
+    onAnimationLoaded?.callOnUI()
   }
 
-  // lottie-android always sends onAnimationEnd after onAnimationCancel; emit once per run.
-  private fun emitFinish(isCancelled: Boolean) {
-    if (finishEmittedForRun) return
-    finishEmittedForRun = true
-    val callback = onAnimationFinish ?: return
-    callback.callOnUI(isCancelled)
+  // ---- Playback ----
+
+  private fun requestStart(start: Start) {
+    if (isReady()) runStart(start) else pendingStart = start
   }
 
-  private fun emitFailure(message: String) {
-    val callback = onAnimationFailure ?: return
-    callback.callOnUI(message)
+  private fun isReady() = animationView.isAttachedToWindow && animationView.composition != null
+
+  private fun runPendingStartIfReady() {
+    val start = pendingStart ?: return
+    if (!isReady()) return
+    pendingStart = null
+    runStart(start)
+  }
+
+  private fun runStart(start: Start) {
+    runInFlight = true
+    when (start) {
+      is Start.Range -> {
+        val reversed = start.startFrame > start.endFrame
+        val low = minOf(start.startFrame, start.endFrame).toInt()
+        val high = maxOf(start.startFrame, start.endFrame).toInt()
+        animationView.setMinAndMaxFrame(low, high)
+        direction = if (reversed) Direction.BACKWARD else Direction.FORWARD
+        applySpeed()
+        animationView.playAnimation()
+      }
+      Start.Whole -> {
+        animationView.setMinAndMaxProgress(0f, 1f)
+        direction = Direction.FROM_SPEED
+        applySpeed()
+        animationView.resumeAnimation()
+      }
+      Start.Resume -> animationView.resumeAnimation()
+      Start.AutoPlay -> {
+        animationView.setMinAndMaxProgress(0f, 1f)
+        direction = Direction.FROM_SPEED
+        applySpeed()
+        animationView.progress = if (progress >= 1.0) 0f else progress.toFloat()
+        animationView.resumeAnimation()
+      }
+    }
+  }
+
+  /**
+   * Ends the run in flight for play(), pause() and reset(). pauseAnimation() also cancels the
+   * restore of a run suspended by window exit. Returns whether a run was in flight.
+   */
+  private fun interruptRun(): Boolean {
+    if (!runInFlight) return false
+    runInFlight = false
+    animationView.pauseAnimation()
+    return true
   }
 
   override fun play(startFrame: Double?, endFrame: Double?) {
-    if (startFrame != null && endFrame != null) {
-      animationView.setMinAndMaxFrame(startFrame.toInt(), endFrame.toInt())
-    } else {
-      val composition = animationView.composition
-      if (composition != null) {
-        animationView.setMinAndMaxFrame(composition.startFrame.toInt(), composition.endFrame.toInt())
-      }
-    }
-    animationView.playAnimation()
+    val start = if (startFrame != null && endFrame != null) Start.Range(startFrame, endFrame) else Start.Whole
+    if (interruptRun()) emitFinish(true)
+    requestStart(start)
   }
 
   override fun reset() {
+    pendingStart = null
+    val wasInFlight = runInFlight
+    runInFlight = false
     animationView.cancelAnimation()
-    animationView.progress = 0f
-    appliedProgress = 0.0
+    if (animationView.composition != null) animationView.progress = 0f
+    if (wasInFlight) emitFinish(true)
   }
 
   override fun pause() {
-    animationView.pauseAnimation()
-    emitFinish(true)
+    pendingStart = null
+    if (interruptRun()) emitFinish(true) else animationView.pauseAnimation()
   }
 
-  override fun resume() {
-    finishEmittedForRun = false
-    animationView.resumeAnimation()
+  override fun resume() = requestStart(Start.Resume)
+
+  // ---- Callbacks ----
+
+  private fun emitFinish(isCancelled: Boolean) {
+    onAnimationFinish?.callOnUI(isCancelled)
+  }
+
+  private fun emitFailure(message: String) {
+    onAnimationFailure?.callOnUI(message)
+  }
+
+  override fun dispose() {
+    loadGeneration++
+    cancelLoad()
+    pendingStart = null
+    runInFlight = false
+    animationView.removeAnimatorListener(animatorListener)
+    animationView.removeOnAttachStateChangeListener(attachListener)
+    animationView.cancelAnimation()
+    onAnimationFinish = null
+    onAnimationFailure = null
+    onAnimationLoaded = null
+    super.dispose()
   }
 
   companion object : HybridNativeLottieViewSpec.Companion {
+    /** Converts the renderer's 0xRRGGBBAA to Android ARGB. `null` for NaN or a value out of range. */
+    private fun rgbaToArgb(color: Double): Int? =
+      if (color.isFinite() && color >= 0 && color <= 0xffffffffL && color % 1 == 0.0) ViewState.colorToArgb(color) else null
+
     override fun constructor(): HybridNativeLottieView {
       val view = LottieAnimationView(AndroidHost.context)
       return HybridNativeLottieView(view, ViewState(view))
