@@ -19,7 +19,7 @@ tells what we decided, why, and what follows from it.
 | 0010 | [Generated Nitro bindings are not committed](0010-generated-bindings-not-committed.md) | Accepted |
 | 0011 | [Publishing](0011-publishing.md)                                       | Accepted |
 | 0012 | [No intrinsic size](0012-no-intrinsic-size.md)                         | Proposed |
-| 0013 | [Fix `duration`](0013-fix-duration.md)                                 | Proposed |
+| 0013 | [Fix `duration`](0013-fix-duration.md)                                 | Accepted |
 
 ## Add a record
 

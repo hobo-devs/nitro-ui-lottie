@@ -60,8 +60,8 @@ export interface LottieViewProps extends Omit<SharedViewProps, 'children'> {
   speed?: number
 
   /**
-   * The duration of the animation in ms. Takes precedence over `speed` when set.
-   * Only works when `source` is an animation object.
+   * How long one run of the whole animation takes, in ms. Takes precedence over `speed` when set.
+   * Works for every source kind. `0`, negative and non-finite values are ignored.
    */
   duration?: number
 
