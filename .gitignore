@@ -1,0 +1,22 @@
+# Dependencies (any depth)
+node_modules/
+
+# Swift / Xcode
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+
+# Android / Gradle
+.gradle/
+**/android/**/build/
+local.properties
+.cxx/
+.externalNativeBuild/
+
+# Misc
+.DS_Store
+*.log
+.env*
+*.tgz
