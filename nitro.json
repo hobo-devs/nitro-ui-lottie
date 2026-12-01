@@ -9,5 +9,5 @@
     "namespace": ["lottie"],
     "cxxLibName": "NitroLottie"
   },
-  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+  "ignorePaths": ["example/**", "**/node_modules", "**/.build", "**/.swiftpm"]
 }

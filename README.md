@@ -66,6 +66,22 @@ Host dotLottie files remotely or bundle them natively and refer to them by name 
 - `LottieView` is a function component. The ref exposes `play`, `pause`, `resume` and `reset`.
 - `LottieView` is a named export as well as the default export.
 
+## Development
+
+The repository root is the published package. The example app in `example/` is a bun workspace
+of the root, so one install links the package into the app and shares a single copy of `react`
+and `nitro-ui-renderer`. Edits to `src/`, `ios/` and `android/` show up in the app without a
+reinstall.
+
+```sh
+bun install                 # installs the package and the example, then runs nitro-ui prepare
+bun run specs               # regenerates nitrogen/generated after a spec change
+bun run typecheck
+bun run example:prepare     # links native modules into the example after native changes
+bun run example:ios --device <UDID>
+bun run example:android --device <adb-serial>
+```
+
 ## License
 
 Apache-2.0, like lottie-react-native.

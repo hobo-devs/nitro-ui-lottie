@@ -8,10 +8,6 @@
     "react": "19.3.0",
     "nitro-ui-lottie": "workspace:*"
   },
-  "workspaces": [
-    "Modules/*",
-    "../packages/*"
-  ],
   "name": "example",
   "private": true,
   "type": "module",
