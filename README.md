@@ -68,6 +68,8 @@ Host dotLottie files remotely or bundle them natively and refer to them by name 
 
 ## Development
 
+Design decisions are recorded in [docs/adr](docs/adr/README.md).
+
 The repository root is the published package. The example app in `example/` is a bun workspace
 of the root, so one install links the package into the app and shares a single copy of `react`
 and `nitro-ui-renderer`. Edits to `src/`, `ios/` and `android/` show up in the app without a
