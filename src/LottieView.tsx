@@ -123,30 +123,28 @@ type Callbacks = Pick<LottieViewProps, 'onAnimationFinish' | 'onAnimationFailure
 /**
  * Stable callbacks that the native view calls synchronously when an event happens (ADR 0014).
  *
- * On creation the renderer applies props, and native code can fire events, in React's render
- * phase, before refs attach. Events that arrive before the first layout effect are queued and
- * delivered from it, after `ref` is set, in the same main-thread turn. Later events go straight to
- * the latest user callbacks. Events that arrive while unmounted are dropped.
+ * When the native view is created, the renderer applies props, and native code can fire events,
+ * in React's render phase, before refs attach. Until `attach()` runs from a layout effect (after
+ * the refs are set, in the same main-thread turn), events are queued. After it, they go straight
+ * to the latest user callbacks. `detach()` queues again, for a native view created later.
  */
 class NativeEvents {
   latest: Callbacks = {}
   private queue: (() => void)[] | undefined = []
-  private mounted = false
 
-  mount(): void {
-    this.mounted = true
+  attach(): void {
     const queued = this.queue
     this.queue = undefined
     if (queued !== undefined) for (const event of queued) event()
   }
 
-  unmount(): void {
-    this.mounted = false
+  detach(): void {
+    this.queue = []
   }
 
   private deliver(event: () => void): void {
     if (this.queue !== undefined) this.queue.push(event)
-    else if (this.mounted) event()
+    else event()
   }
 
   readonly onAnimationFinish = (isCancelled: boolean): void => {
@@ -201,26 +199,26 @@ export function LottieView({
   const [events] = useState(() => new NativeEvents())
   events.latest = { onAnimationFinish, onAnimationFailure, onAnimationLoaded }
 
-  // Declared after `useImperativeHandle`, so `ref` is set when queued events are delivered.
-  // Native holds the event functions. Clear them on unmount so a user callback that captures the
-  // view cannot keep it alive (the renderer does not dispose deleted views); set them again if
-  // React mounts the same instance again.
+  // Runs whenever the native view is created or removed: it is not rendered while `source` is
+  // missing. Declared after `useImperativeHandle`, so `ref` is set when queued events are delivered.
+  // Native holds the event functions. Clear them when the view goes away, so a user callback that
+  // captures the view cannot keep it alive (the renderer does not dispose deleted views); set them
+  // again if React mounts the same instance again.
+  const rendersNative = source != null
   useLayoutEffect(() => {
     const view = nativeRef.current
-    if (view !== null) {
-      view.onAnimationFinish = events.onAnimationFinish
-      view.onAnimationFailure = events.onAnimationFailure
-      view.onAnimationLoaded = events.onAnimationLoaded
-    }
-    events.mount()
+    if (view === null) return
+    view.onAnimationFinish = events.onAnimationFinish
+    view.onAnimationFailure = events.onAnimationFailure
+    view.onAnimationLoaded = events.onAnimationLoaded
+    events.attach()
     return () => {
-      events.unmount()
-      if (view === null) return
+      events.detach()
       view.onAnimationFinish = undefined
       view.onAnimationFailure = undefined
       view.onAnimationLoaded = undefined
     }
-  }, [events])
+  }, [events, rendersNative])
 
   const sources = useMemo(() => (source == null ? undefined : parseSource(source)), [source])
   const processedColorFilters = useMemo(() => processColorFilters(colorFilters), [colorFilters])

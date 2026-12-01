@@ -53,12 +53,15 @@ Native code (both platforms):
 The wrapper (`src/LottieView.tsx`, `NativeEvents`):
 
 - Passes three stable functions to native, once.
-- Queues events that arrive before its first layout effect. That effect is declared after
-  `useImperativeHandle`, so the user's ref is set when it delivers the queue.
+- Queues events until a layout effect attaches the native view. The effect runs again whenever
+  the native view is created or removed (the wrapper renders no native view while `source` is
+  missing). It is declared after `useImperativeHandle`, so the user's ref is set when it delivers
+  the queue.
 - After that, it calls the latest user callbacks at once. It stores them during render, because
   a rebind commit can fire an event from `commitUpdate`, before any effect of that commit runs.
-- Drops events while unmounted. On unmount it clears the native callback properties, to break a
-  cycle through a callback that captures the view, and it sets them again on a remount.
+- When the native view goes away (unmount, or `source` becomes missing), it clears the native
+  callback properties, to break a cycle through a callback that captures the view, and queues
+  again for a native view created later. It sets the properties again on a remount.
 
 Prop application and rendering stay synchronous. Nothing here posts work to a later turn.
 
