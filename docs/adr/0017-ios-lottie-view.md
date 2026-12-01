@@ -50,7 +50,8 @@ Lottie's completion counts only when it reports `finished == true` for the curre
 then clears the run and sends `onAnimationFinish(false)`. Every `true` comes from `play()`,
 `pause()` and `reset()`, which clear the run before they call the callback, because the handler
 can call back into the view. Lottie's `completion(false)` is ignored. We do not use
-`isAnimationPlaying` for decisions.
+`isAnimationPlaying` for decisions. `pause()` and `reset()` stop Lottie and clear `pendingStart`
+before they send `true`, so a `play()` from the finish handler is not undone.
 
 **Window exit and entry** use the library mechanism. Checked on the simulator: a 15 s
 non-looping run that spent about 6 s on another tab ended 20.9 s after its start, on its frame
@@ -75,6 +76,10 @@ in every `afterUpdate()`, also with no composition.
 - `autoPlay`: seek to `progress` (0 when `progress >= 1`), then `play(completion:)`, so a looping
   run loops the whole composition. v8 used `play(fromProgress:toProgress: 1)`, which loops only
   from `progress` to the end.
+- `pendingStart` remembers whether it holds an explicit start (`play()`, `resume()`). An
+  `autoPlay` request leaves an explicit pending start in place and runs it when it can (spec,
+  ADR 0015). A loaded composition is first seeked to `progress`, then `autoPlay` or the pending
+  start runs.
 - `resume()` with a run in flight, also a suspended one, does nothing and sends nothing. The spec
   does not say this case; Android also keeps the run and sends nothing (ADR 0016).
 
