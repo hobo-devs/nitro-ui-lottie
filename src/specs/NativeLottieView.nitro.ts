@@ -136,7 +136,11 @@ export declare class NativeLottieView extends View {
   applyOpacityToLayersAndroid: boolean
   /** Android only. Defaults to `false`. */
   enableSafeModeAndroid: boolean
-  /** Android only. `true` uses a hardware layer, `false` a software layer. Defaults to `false`. */
+  /**
+   * Android only. `true` uses a hardware view layer. `false` keeps the default (no view layer), as
+   * v7 did when the prop was absent; use `renderMode: 'SOFTWARE'` for software rendering. Defaults
+   * to `false`.
+   */
   hardwareAccelerationAndroid: boolean
   /** Caches parsed compositions by source (see "Composition cache" above). Defaults to `true`. */
   cacheComposition: boolean

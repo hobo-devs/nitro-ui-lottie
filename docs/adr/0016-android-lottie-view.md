@@ -93,8 +93,12 @@ glyphs to font rendering.
 - Off-window cells do not animate, and a reused cell never restores the previous item's run.
 - A run that ends while animations are turned off in system settings reports
   `onAnimationFinish(false)` at once.
-- `hardwareAccelerationAndroid: false` (the default) puts every Lottie view on a software layer,
-  as v7 did. This is costly for large views and lists. The spec keeps it for compatibility.
+- `hardwareAccelerationAndroid: false` (the default) sets `LAYER_TYPE_NONE`, not
+  `LAYER_TYPE_SOFTWARE`. v7's JS did not send the prop when it was absent, so its setter never ran
+  and the view kept no layer; only an explicit `false` gave a software layer. v8 and our wrapper
+  always send `false`, and native code cannot tell absent from `false`, so mapping `false` to a
+  software layer would put every view on a CPU-rendered layer by default. An app that wants
+  software rendering uses `renderMode: 'SOFTWARE'`, lottie's own software path.
 - When `autoPlay` is `true`, the `autoPlay` start requested by a finished load replaces a `play()`
   that was called earlier while the composition loaded. This follows the spec's "a newer start
   replaces it".
