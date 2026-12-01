@@ -2,6 +2,14 @@
   "name": "nitro-ui-lottie",
   "version": "0.1.0",
   "description": "Lottie animations for NitroUI, backed by lottie-ios and lottie-android.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hobo-devs/nitro-ui-lottie.git"
+  },
+  "homepage": "https://github.com/hobo-devs/nitro-ui-lottie#readme",
+  "bugs": {
+    "url": "https://github.com/hobo-devs/nitro-ui-lottie/issues"
+  },
   "type": "module",
   "workspaces": [
     "example",
