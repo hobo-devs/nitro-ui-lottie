@@ -1,0 +1,13 @@
+{
+  "$schema": "https://nitro.margelo.com/nitro.schema.json",
+  "environment": "bare",
+  "cxxNamespace": ["lottie"],
+  "apple": {
+    "moduleName": "NitroLottie"
+  },
+  "android": {
+    "namespace": ["lottie"],
+    "cxxLibName": "NitroLottie"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}

@@ -1,0 +1,5 @@
+// Applied by the NitroUI runtime library (see nitro-ui-runtime/android/build.gradle.kts).
+// Keep lottie-android in step with lottie-react-native v8 so both render identically.
+dependencies {
+  implementation("com.airbnb.android:lottie:6.7.1")
+}
