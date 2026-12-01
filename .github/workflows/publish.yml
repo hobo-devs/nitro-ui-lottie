@@ -1,0 +1,96 @@
+name: Publish
+
+# Publishes nitro-ui-lottie to npm through trusted publishing (OIDC).
+# Trusted publishing adds provenance automatically. No token or approval step.
+#
+# - Push to main: publishes a preview build `<version>-preview.<run>.<sha>` on the `preview` tag.
+# - Manual run: publishes a preview build, or the version in package.json on `latest`.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - packages/nitro-ui-lottie/**
+      - .github/workflows/publish.yml
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Release channel
+        type: choice
+        options: [preview, latest]
+        default: preview
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # npm trusted publishing and provenance
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/nitro-ui-lottie
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          # This job can mint an OIDC token, so do not restore a shared cache.
+          package-manager-cache: false
+
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@11.19.1
+
+      - run: bun install
+
+      - name: Generate Nitro bindings
+        run: bun run specs
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Set version
+        id: version
+        env:
+          CHANNEL: ${{ github.event_name == 'push' && 'preview' || inputs.channel }}
+        run: |
+          base=$(node -p "require('./package.json').version")
+          if [ "$CHANNEL" = "preview" ]; then
+            version="${base}-preview.${GITHUB_RUN_NUMBER}.${GITHUB_SHA::7}"
+            npm version "$version" --no-git-tag-version
+          else
+            version="$base"
+            if [ -n "$(npm view "nitro-ui-lottie@$version" version 2>/dev/null)" ]; then
+              echo "::error::nitro-ui-lottie@$version is already on npm. Bump the version in package.json."
+              exit 1
+            fi
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$CHANNEL" >> "$GITHUB_OUTPUT"
+
+      - name: Pack (dry run)
+        run: npm pack --dry-run
+
+      - name: Publish to npm
+        run: npm publish --tag ${{ steps.version.outputs.tag }} --access public
+
+      - name: Summary
+        run: |
+          {
+            echo "Published \`nitro-ui-lottie@${{ steps.version.outputs.version }}\` on tag \`${{ steps.version.outputs.tag }}\`."
+            echo
+            echo "Install it with:"
+            echo '```sh'
+            echo "bun add nitro-ui-lottie@${{ steps.version.outputs.tag }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
