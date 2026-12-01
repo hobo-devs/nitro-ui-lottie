@@ -2,6 +2,7 @@ package com.margelo.nitro.lottie
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
+import android.graphics.ColorFilter
 import android.net.Uri
 import android.view.View
 import android.widget.ImageView
@@ -261,7 +262,10 @@ private constructor(
         emitFailure("Could not resolve the colorFilters color for keypath \"${filter.keypath}\".")
         continue
       }
-      val keys = "${filter.keypath}.**".split('.').filter { it.isNotEmpty() }
+      // Every layer below the keypath. Lottie never resolves a globstar followed by another
+      // globstar, so `**` gets no second one (v7 built `**.**`, which matched nothing).
+      val keys = filter.keypath.split('.').filter { it.isNotEmpty() }.toMutableList()
+      if (keys.lastOrNull() != "**") keys.add("**")
       resolved.add(KeyPath(*keys.toTypedArray()) to argb)
     }
     desiredColorFilters = resolved
@@ -271,8 +275,12 @@ private constructor(
     if (!colorFiltersNeedInstall) return
     colorFiltersNeedInstall = false
     val desiredKeyPaths = desiredColorFilters.map { it.first }
+    // Not clearValueCallback(): lottie 6.7.1 then stops setting the paint's filter and the old tint
+    // stays. A callback with a null value sets `paint.setColorFilter(null)` on every draw.
     for (keyPath in installedColorKeyPaths) {
-      if (keyPath !in desiredKeyPaths) animationView.clearValueCallback(keyPath, LottieProperty.COLOR_FILTER)
+      if (keyPath !in desiredKeyPaths) {
+        animationView.addValueCallback(keyPath, LottieProperty.COLOR_FILTER, LottieValueCallback<ColorFilter>(null))
+      }
     }
     for ((keyPath, argb) in desiredColorFilters) {
       animationView.addValueCallback(keyPath, LottieProperty.COLOR_FILTER, LottieValueCallback(SimpleColorFilter(argb)))
