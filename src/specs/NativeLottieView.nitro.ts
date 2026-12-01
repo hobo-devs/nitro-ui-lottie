@@ -50,8 +50,12 @@ export * from '#nitro/NativeLottieView'
  *   and a source change clear it. lottie-ios 4.6.0 does not queue `play()` until a window, so this
  *   deferral is ours on both platforms.
  * - Window exit pauses a run in flight at its frame, without `onAnimationFinish`; window entry
- *   continues it. lottie-ios (`backgroundBehavior = .pauseAndRestore`) and lottie-android (drawable
- *   visibility) do this already. Add no code on exit.
+ *   continues it. This result is required. The expected mechanism is the library (iOS
+ *   `backgroundBehavior = .pauseAndRestore`, Android `LottieDrawable` visibility); verify it, and
+ *   add explicit code only if it does not hold. A run suspended by window exit is still in flight:
+ *   `play()`, `pause()` and `reset()` on it send `onAnimationFinish(true)` and cancel the library's
+ *   restore. Track the run in flight yourself; the library does not call its completion for a
+ *   suspended run.
  * - `effectiveSpeed` is `compositionDurationMs / duration` when `duration` is set, else `speed`.
  *   `speed`, `duration` and `loop` changes apply to a run in flight without ending it.
  * - `onAnimationFinish` is sent at most once per run: `false` when a non-looping run reaches its
@@ -99,7 +103,8 @@ export declare class NativeLottieView extends View {
 
   /**
    * Normalized progress from 0 to 1. Defaults to 0. A change seeks there. With `autoPlay`, a change
-   * also requests a start from there.
+   * also requests a start from there. "Change" compares this prop with its value at the previous
+   * `afterUpdate()`, never with the current frame; `reset()` and playback do not change it.
    */
   progress: number
   /** Playback speed multiplier. Defaults to 1. Ignored while `duration` is set. */

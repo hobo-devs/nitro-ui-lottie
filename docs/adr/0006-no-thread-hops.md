@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted
+Accepted. ADR 0014 sets how callbacks are called (Android `callOnUI`, which queues while the
+runtime is detached). ADR 0015 lets a composition parse off the main thread; its result is still
+applied on the main thread.
 
 ## Context
 

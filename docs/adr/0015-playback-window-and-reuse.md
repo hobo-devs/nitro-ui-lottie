@@ -12,20 +12,24 @@ starts `autoPlay`, and the window-entry hook (`LottieContainerView.onMoveToWindo
 said `play()` "waits until the view is in a window", but phase 1 does not defer it.
 
 lottie-ios 4.6.0 does not queue `play()` until the view has a window. `waitingToPlayAnimation`
-in `LottieAnimationView.swift` is never set to `true`, so `play()` adds the animation at once.
-With the Core Animation engine the layer can still report "not playing" at that point. The
-second start from `didMoveToWindow` then replaces the first run, and lottie-ios calls the first
-completion with `false`. That is the suspected `onAnimationFinish(true)` on iOS.
+in `LottieAnimationView.swift` is never set to `true`, so `play()` sets the animation up at once
+(the Core Animation engine builds it at the next `display()`). Any second `play()` while a run is
+in flight replaces it, and lottie-ios calls the first completion with `false`, which phase 1
+reports as `onAnimationFinish(true)`. We did not reproduce the exact trigger. The window-entry
+check alone does not explain it: `CoreAnimationLayer.isAnimationPlaying` reports `true` for a
+pending configuration. Phase 1 also restarts `autoPlay` on every commit where the view is not
+playing. Two start paths make this class of bug possible, so we remove one.
 
-**Window exit and entry.** Both libraries already pause a run when the view leaves the window and
-resume it when the view comes back, without a completion or end event:
+**Window exit and entry.** Both libraries are expected to pause a run when the view leaves the
+window and resume it when the view comes back, without a completion or end event:
 
 - iOS: with `backgroundBehavior = .pauseAndRestore`, `animationMovedToWindow()` calls
   `updateAnimationForBackgroundState()`, which sets `ignoreDelegate`, removes the animation and
   keeps the context. On entry, `updateInFlightAnimation()` adds it again with the same completion.
-- Android: `ImageView` sets its drawable invisible on detach. `LottieDrawable.setVisible(false)`
-  pauses a running animator and records `OnVisibleAction.RESUME`. `pauseAnimation()` sends
-  neither cancel nor end.
+- Android: `LottieDrawable.setVisible(false)` pauses a running animator and records
+  `OnVisibleAction.RESUME`; `setVisible(true)` resumes it (checked in the 6.7.1 bytecode).
+  `pauseAnimation()` sends neither cancel nor end. We expect `ImageView` to make its drawable
+  invisible on detach (`onVisibilityAggregated`), but we did not check the Android source.
 
 **Native lists.** `List` (nitro-ui-renderer) renders each native cell as a React portal keyed by
 the native cell id. When UIKit or RecyclerView reuses a cell, `List.tsx` re-renders the same
@@ -79,15 +83,24 @@ function:
 
 1. a composition finishes loading while `autoPlay` is `true`,
 2. `autoPlay` changes from `false` to `true`, or
-3. `progress` changes while `autoPlay` is `true`.
+3. the `progress` prop changes while `autoPlay` is `true`. "Changes" compares the prop with its
+   value at the previous `afterUpdate()`, not with the current frame. `reset()` and playback do not
+   change it. (Phase 1 compares with `appliedProgress`, which `reset()` sets to 0, so a non-zero
+   `progress` restarts `autoPlay` on the next commit after `reset()`.)
 
 A commit that changes nothing of this does not restart a run that ended, was paused or was reset.
 Window entry does not either. `true -> false` does not stop playback. This differs from v8, which
 restarted a finished non-looping run on every commit.
 
 **Window exit and entry.** On exit a run in flight pauses at its frame, with no
-`onAnimationFinish`. On entry it continues. Both libraries do this already, so the port adds no
-code on exit. iOS keeps `backgroundBehavior = .pauseAndRestore`.
+`onAnimationFinish`. On entry it continues. This is the required result. The expected mechanism is
+the library (iOS keeps `backgroundBehavior = .pauseAndRestore`). Each native agent verifies it,
+and adds explicit code on exit and entry only if the library does not do it.
+
+A run suspended by window exit is still in flight. `play()`, `pause()` and `reset()` on it send
+`onAnimationFinish(true)` and cancel the library's restore. Lottie does not call its completion
+for a suspended run (iOS sets `ignoreDelegate`), so native code tracks the run in flight itself
+and does not depend on the library's completion for an interrupted run.
 
 **`play(startFrame, endFrame)`.** Both frames, or neither.
 

@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Accepted. ADR 0015 replaces the per-component serialization with a module-level `WeakMap` per
+animation object, so two views with the same object serialize it once.
 
 ## Context
 
