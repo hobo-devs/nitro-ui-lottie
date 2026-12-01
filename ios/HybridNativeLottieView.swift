@@ -145,6 +145,8 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   private var run: Run?
   private var runCounter: UInt64 = 0
   private var pendingStart: Start?
+  /// Whether `pendingStart` came from `play()` or `resume()` rather than `autoPlay`.
+  private var pendingStartIsExplicit = false
   /// The range of the last `play(start, end)`, which `resume()` keeps.
   private var lastRange: (from: Double, to: Double)?
 
@@ -348,10 +350,10 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
 
   private func compositionLoaded() {
     applyLoopAndSpeed()
+    animationView.currentProgress = AnimationProgressTime(progress)
     if autoPlay {
       requestAutoPlay()
     } else {
-      animationView.currentProgress = AnimationProgressTime(progress)
       runPendingStartIfReady()
     }
     emit(onAnimationLoaded, ())
@@ -444,15 +446,21 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     }
   }
 
+  /// An `autoPlay` start never replaces a pending explicit start: the app's own `play()` or
+  /// `resume()` wins, and runs as soon as it can.
   private func requestAutoPlay() {
+    if pendingStart != nil && pendingStartIsExplicit {
+      runPendingStartIfReady()
+      return
+    }
     lastRange = nil
     run = nil
-    requestStart(.whole(fromProgress: progress >= 1 ? 0 : progress))
+    requestStart(.whole(fromProgress: progress >= 1 ? 0 : progress), explicit: false)
   }
 
   /// The one start path. Starts now when the view is in a window and a composition is loaded,
   /// otherwise keeps the start in the single `pendingStart` slot.
-  private func requestStart(_ start: Start) {
+  private func requestStart(_ start: Start, explicit: Bool) {
     pendingStart = nil
     if view.window != nil, animationView.animation != nil {
       begin(start)
@@ -460,6 +468,7 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
       // Drop Lottie's saved context of a suspended run, so window entry does not restore it.
       animationView.pause()
       pendingStart = start
+      pendingStartIsExplicit = explicit
     }
   }
 
@@ -531,33 +540,34 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     interruptRun()
     if let startFrame, let endFrame {
       lastRange = (startFrame, endFrame)
-      requestStart(.range(from: startFrame, to: endFrame, restart: true))
+      requestStart(.range(from: startFrame, to: endFrame, restart: true), explicit: true)
     } else {
       lastRange = nil
-      requestStart(.whole(fromProgress: nil))
+      requestStart(.whole(fromProgress: nil), explicit: true)
     }
   }
 
+  // Stop first, then emit: a `play()` from the finish handler must not be undone afterwards.
   func reset() throws {
-    interruptRun()
     pendingStart = nil
     animationView.pause()
     animationView.currentProgress = 0
+    interruptRun()
   }
 
   func pause() throws {
-    interruptRun()
     pendingStart = nil
     animationView.pause()
+    interruptRun()
   }
 
   func resume() throws {
     // A run in flight already continues (or will, on window entry), so there is nothing to resume.
     guard run == nil else { return }
     if let lastRange {
-      requestStart(.range(from: lastRange.from, to: lastRange.to, restart: false))
+      requestStart(.range(from: lastRange.from, to: lastRange.to, restart: false), explicit: true)
     } else {
-      requestStart(.whole(fromProgress: nil))
+      requestStart(.whole(fromProgress: nil), explicit: true)
     }
   }
 }
