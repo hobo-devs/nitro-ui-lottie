@@ -1,0 +1,7 @@
+node_modules/
+nitrogen/generated/
+.build/
+.swiftpm/
+android/build/
+android/.cxx/
+*.tgz

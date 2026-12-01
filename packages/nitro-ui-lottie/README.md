@@ -1,0 +1,71 @@
+# nitro-ui-lottie
+
+Lottie animations for [NitroUI](https://nitro-ui.com), rendered by
+[lottie-ios](https://github.com/airbnb/lottie-ios) 4.6.0 and
+[lottie-android](https://github.com/airbnb/lottie-android) 6.7.1. It is a port of
+[lottie-react-native](https://github.com/lottie-react-native/lottie-react-native) v8 and keeps
+its public props.
+
+> Work in progress. Phase 1 plays JSON animations and bundled animation names. URL and dotLottie
+> sources, color filters, text filters and the Android-only flags are not implemented natively yet.
+
+## Install
+
+```sh
+bun add nitro-ui-lottie
+bun run nitro-ui prepare
+```
+
+The NitroUI CLI finds the module through the app's dependencies. Rebuild the native app after
+installing.
+
+## Usage
+
+```tsx
+import { useRef } from 'react'
+import { LottieView, type LottieViewRef } from 'nitro-ui-lottie'
+import animation from './animations/LottieLogo1.json'
+
+export function Logo() {
+  const lottie = useRef<LottieViewRef>(null)
+  return (
+    <LottieView
+      ref={lottie}
+      source={animation}
+      autoPlay
+      loop
+      layout={{ width: 200, height: 200 }}
+      onAnimationFinish={(isCancelled) => console.log('finished', isCancelled)}
+    />
+  )
+}
+```
+
+Give the view an explicit size with `layout`. The view has no intrinsic size yet.
+
+## Sources
+
+| `source`                       | Loaded as                                                       |
+| ------------------------------ | --------------------------------------------------------------- |
+| animation object (JSON import) | the serialized JSON                                             |
+| `{ uri: 'https://…/a.json' }`  | a remote or file URL                                            |
+| `{ uri: 'https://…/a.lottie' }`| a dotLottie archive (any URI that contains `.lottie`)           |
+| `'name'`                       | an animation bundled with the native app (iOS main bundle, Android `assets/`) |
+
+The NitroUI bundler inlines `.json` imports as objects. It does not package other files, so
+importing a `.lottie` file or using a numeric asset (`require('./a.lottie')`) is not supported.
+Host dotLottie files remotely or bundle them natively and refer to them by name or URL.
+
+## Differences from lottie-react-native
+
+- Colors use NitroUI's `processColor`: numbers are `0xRRGGBBAA`, and CSS color strings work.
+  `PlatformColor` does not exist in NitroUI.
+- Layout and styling use NitroUI's `layout` and `style` props. `containerStyle`, `testID`,
+  `onLayout` and the web and Windows props (`webStyle`, `hover`, `direction`,
+  `useNativeLooping`, `onAnimationLoop`) are not available.
+- `LottieView` is a function component. The ref exposes `play`, `pause`, `resume` and `reset`.
+- `LottieView` is a named export as well as the default export.
+
+## License
+
+Apache-2.0, like lottie-react-native.
