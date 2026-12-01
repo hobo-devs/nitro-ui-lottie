@@ -23,6 +23,7 @@ tells what we decided, why, and what follows from it.
 | 0014 | [Callback timing](0014-callback-timing.md)                             | Accepted |
 | 0015 | [Playback, window and cell reuse](0015-playback-window-and-reuse.md)   | Accepted |
 | 0016 | [Android Lottie view](0016-android-lottie-view.md)                     | Accepted |
+| 0017 | [iOS Lottie view](0017-ios-lottie-view.md)                             | Accepted |
 
 ## Add a record
 
