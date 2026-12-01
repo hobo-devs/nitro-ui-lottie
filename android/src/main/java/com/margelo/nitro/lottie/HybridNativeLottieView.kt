@@ -209,7 +209,8 @@ private constructor(
       appliedRenderMode = nativeRenderMode
     }
 
-    val layerType = if (hardwareAccelerationAndroid) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_SOFTWARE
+    // `false` keeps the view's default (no layer), which is what v7 did when the prop was absent.
+    val layerType = if (hardwareAccelerationAndroid) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE
     if (layerType != appliedLayerType) {
       animationView.setLayerType(layerType, null)
       appliedLayerType = layerType
