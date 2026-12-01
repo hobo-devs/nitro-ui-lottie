@@ -37,7 +37,7 @@ final class LottieContainerView: UIView {
 }
 
 /// The NitroUI Lottie view for iOS. The spec's doc comment is the contract; ADRs 0014, 0015 and
-/// 0016 record the decisions. JavaScript runs on the main thread: setters store, `afterUpdate()`
+/// 0017 record the decisions. JavaScript runs on the main thread: setters store, `afterUpdate()`
 /// applies, and only network and file loads leave the main thread.
 final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   typealias AllowedChildrenType = Never
@@ -257,14 +257,26 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   }
 
   /// Downloads and decodes off the main thread, then applies the result on the main thread only
-  /// while its load generation is current. `URLSession` also reads `file://` URLs.
+  /// while its load generation is current. `URLSession` also reads `file://` URLs. With
+  /// `cacheComposition`, the resolved URL is the cache key and a hit is applied synchronously.
   private func fetch(_ raw: String, isDotLottie: Bool) {
     let url = Self.resolveURL(raw)
+    let cacheKey = cacheComposition ? url.absoluteString : nil
+    if let cacheKey {
+      if isDotLottie, let file = DotLottieCache.sharedCache.file(forKey: cacheKey) {
+        show(file)
+        return
+      }
+      if !isDotLottie, let animation = LottieAnimationCache.shared?.animation(forKey: cacheKey) {
+        show(animation)
+        return
+      }
+    }
     let generation = loadGeneration
     let task = URLSession.shared.dataTask(with: url) { [weak self] data, response, error in
       let result = Self.decode(url: url, data: data, response: response, error: error, isDotLottie: isDotLottie)
       DispatchQueue.main.async {
-        self?.fetched(result, generation: generation)
+        self?.fetched(result, cacheKey: cacheKey, generation: generation)
       }
     }
     loadTask = task
@@ -302,22 +314,16 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     }
   }
 
-  private func fetched(_ result: Fetched, generation: UInt64) {
+  private func fetched(_ result: Fetched, cacheKey: String?, generation: UInt64) {
     guard generation == loadGeneration else { return }
     loadTask = nil
     switch result {
     case .animation(let animation):
+      if let cacheKey { LottieAnimationCache.shared?.setAnimation(animation, forKey: cacheKey) }
       show(animation)
     case .dotLottie(let file):
-      // Sets the archive's loop mode, speed and image provider, then the animation. Our props
-      // override the first two in `compositionLoaded()`.
-      animationView.loadAnimation(from: file)
-      imageProviderReplaced = true
-      guard animationView.animation != nil else {
-        emit(onAnimationFailure, "The dotLottie file has no animation")
-        return
-      }
-      compositionLoaded()
+      if let cacheKey { DotLottieCache.sharedCache.setFile(file, forKey: cacheKey) }
+      show(file)
     case .failure(let message):
       emit(onAnimationFailure, message)
     }
@@ -325,6 +331,18 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
 
   private func show(_ animation: LottieAnimation) {
     animationView.animation = animation
+    compositionLoaded()
+  }
+
+  private func show(_ file: DotLottieFile) {
+    // Sets the archive's loop mode, speed and image provider, then the animation. Our props
+    // override the first two in `compositionLoaded()`.
+    animationView.loadAnimation(from: file)
+    imageProviderReplaced = true
+    guard animationView.animation != nil else {
+      emit(onAnimationFailure, "The dotLottie file has no animation")
+      return
+    }
     compositionLoaded()
   }
 
