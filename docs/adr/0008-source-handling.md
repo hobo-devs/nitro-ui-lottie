@@ -6,8 +6,9 @@ Accepted
 
 ## Context
 
-v8 accepted an animation object, a `{ uri }` object, a numeric `require()` asset (resolved by
-Metro), and `.lottie` imports through Metro's asset system.
+v8's `source` type is `string | AnimationObject | { uri: string } | number`. A `number` is a
+Metro asset, for example `require('./a.lottie')`. v8's `parsePossibleSources` resolves it with
+`Image.resolveAssetSource` and always loads it as dotLottie.
 
 The NitroUI bundler inlines `.json` imports as JavaScript objects. It packages only images and
 fonts as native assets (the Xcode build makes an asset catalog for image and font imports). It
@@ -31,8 +32,8 @@ The result is memoized with `useMemo` on `source`. So each component serializes 
 once, and again only when the `source` identity changes. This is not a global cache: two views
 with the same object each serialize it.
 
-Numeric `require()` assets and `.lottie` imports are not supported. `LottieSource` has no
-`number` member.
+Numeric `require()` assets and `.lottie` imports are not supported. `LottieSource` is
+`string | AnimationObject | { uri: string }`, with no `number` member.
 
 ## Consequences
 

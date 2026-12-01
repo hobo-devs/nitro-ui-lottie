@@ -28,8 +28,12 @@ Do not port these v8 parts:
 | `src/LottieView/utils.ts` | Merged into `parseSource` in `src/LottieView.tsx`. |
 
 Do not port these public props: `containerStyle`, `testID`, `onLayout`, `webStyle`, `hover`,
-`direction`, `useNativeLooping` and `onAnimationLoop`. The first three are React Native view
-props. The others are web or Windows props that did nothing on iOS and Android in v7 and v8.
+`direction`, `useNativeLooping` and `onAnimationLoop`. `containerStyle` was a v8 wrapper prop
+that put the view in an extra React Native `View`, outside the exported `LottieViewProps` (v8
+item 5). `testID` and `onLayout` are React Native view props. The others are web or Windows
+props that did nothing on iOS and Android in v7 and v8. A `number` source is also dropped (ADR
+0008).
+
 `style` is kept, but it is NitroUI's `style`, not a React Native `StyleProp<ViewStyle>`.
 
 Colors in `colorFilters` go through NitroUI's `processColor`. `PlatformColor` does not exist in
