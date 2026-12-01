@@ -3,15 +3,17 @@ internal import NitroModules
 internal import NitroUIRenderer
 internal import UIKit
 
-/// The renderer frames this view. It hosts the `LottieAnimationView` and reports window attachment,
+/// The renderer frames this view. It hosts the `LottieAnimationView` and reports window entry,
 /// because `LottieAnimationViewBase.didMoveToWindow` is not `open` and cannot be overridden.
 final class LottieContainerView: UIView {
   let animationView = LottieAnimationView(frame: .zero)
-  var onMoveToWindow: (() -> Void)?
+  var onEnterWindow: (() -> Void)?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     animationView.contentMode = .scaleAspectFit
+    // Window exit pauses a run in flight at its frame without calling its completion; window entry
+    // continues it (ADR 0015). Lottie keeps the run's context, so we track the run ourselves.
     animationView.backgroundBehavior = .pauseAndRestore
     addSubview(animationView)
   }
@@ -29,14 +31,14 @@ final class LottieContainerView: UIView {
   override func didMoveToWindow() {
     super.didMoveToWindow()
     if window != nil {
-      onMoveToWindow?()
+      onEnterWindow?()
     }
   }
 }
 
-/// Phase 1: sources (json, name), resizeMode, loop, speed, autoPlay, progress and the imperative
-/// methods work. Every other prop is stored only. Setters store; `afterUpdate()` applies.
-/// JavaScript runs on the main thread, so nothing here dispatches to another queue.
+/// The NitroUI Lottie view for iOS. The spec's doc comment is the contract; ADRs 0014, 0015 and
+/// 0016 record the decisions. JavaScript runs on the main thread: setters store, `afterUpdate()`
+/// applies, and only network and file loads leave the main thread.
 final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   typealias AllowedChildrenType = Never
 
@@ -49,14 +51,22 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
 
   override init() throws {
     try super.init()
-    animationView.animationLoaded = { [weak self] _, _ in
-      guard let self else { return }
-      self.applyCompositionDependent()
-      self.emit(self.onAnimationLoaded, ())
+    view.onEnterWindow = { [weak self] in
+      self?.didEnterWindow()
     }
-    view.onMoveToWindow = { [weak self] in
-      self?.startAutoPlayIfNeeded()
-    }
+  }
+
+  deinit {
+    loadTask?.cancel()
+  }
+
+  func dispose() {
+    loadGeneration &+= 1
+    loadTask?.cancel()
+    loadTask = nil
+    pendingStart = nil
+    run = nil
+    animationView.animation = nil
   }
 
   // MARK: Props (stored; applied in afterUpdate)
@@ -73,14 +83,22 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   var duration: Double?
   var loop = true
   var autoPlay = false
+  // Android only.
   var enableMergePathsAndroidForKitKatAndAbove = false
   var applyOpacityToLayersAndroid = false
   var enableSafeModeAndroid = false
   var hardwareAccelerationAndroid = false
-  var cacheComposition = true
-  var colorFilters: [LottieColorFilter] = []
   var textFiltersAndroid: [LottieTextFilterAndroid] = []
-  var textFiltersIOS: [LottieTextFilterIOS] = []
+
+  var cacheComposition = true
+  // The wrapper sets these only when their contents change. A flag, not a comparison, because a
+  // `NaN` color never equals itself.
+  var colorFilters: [LottieColorFilter] = [] {
+    didSet { colorFiltersChanged = true }
+  }
+  var textFiltersIOS: [LottieTextFilterIOS] = [] {
+    didSet { textFiltersChanged = true }
+  }
   var onAnimationFinish: (any Callback<(Bool), Void>)?
   var onAnimationFailure: (any Callback<(String), Void>)?
   var onAnimationLoaded: (any Callback<(), Void>)?
@@ -91,8 +109,54 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     case json(String), name(String), dotLottie(String), url(String)
   }
 
+  /// How a run plays. `whole` plays the whole composition, from `progress` when set, else from the
+  /// current frame. `range` plays the frames as given; `restart` seeks to `from` first, otherwise
+  /// it continues from the current frame when that frame is inside the range.
+  private enum Start {
+    case whole(fromProgress: Double?)
+    case range(from: Double, to: Double, restart: Bool)
+
+    /// The same run, continued from the current frame.
+    var continued: Start {
+      switch self {
+      case .whole: return .whole(fromProgress: nil)
+      case .range(let from, let to, _): return .range(from: from, to: to, restart: false)
+      }
+    }
+  }
+
+  /// The run in flight. A run suspended by window exit is still in flight.
+  private struct Run {
+    let id: UInt64
+    let start: Start
+    /// Set when a render mode change dropped Lottie's context while the view had no window.
+    var restartOnWindowEntry = false
+
+    var isRange: Bool {
+      if case .range = start { return true }
+      return false
+    }
+  }
+
   private var appliedSource: Source?
-  private var appliedProgress: Double = 0
+  private var loadGeneration: UInt64 = 0
+  private var loadTask: URLSessionDataTask?
+
+  private var run: Run?
+  private var runCounter: UInt64 = 0
+  private var pendingStart: Start?
+  /// The range of the last `play(start, end)`, which `resume()` keeps.
+  private var lastRange: (from: Double, to: Double)?
+
+  private var previousProgress: Double = 0
+  private var previousAutoPlay = false
+
+  private var colorFiltersChanged = false
+  private var textFiltersChanged = false
+  private var installedColorKeypaths: [AnimationKeypath] = []
+  private var appliedImageAssetsFolder: String?
+  /// A dotLottie load can replace the image provider with the archive's own.
+  private var imageProviderReplaced = false
 
   func afterUpdate() {
     switch resizeMode {
@@ -102,13 +166,41 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     }
 
     let source = pendingSource()
-    if source != appliedSource {
+    let sourceChanged = source != appliedSource
+    if sourceChanged {
+      clearComposition()
+    }
+
+    applyRenderMode()
+    if case .dotLottie = source {} else {
+      applyImageProvider()
+    }
+    applyTextFilters()
+    applyColorFilters()
+
+    let progressChanged = progress != previousProgress
+    let autoPlayTurnedOn = autoPlay && !previousAutoPlay
+    previousProgress = progress
+    previousAutoPlay = autoPlay
+
+    if sourceChanged {
       appliedSource = source
-      load(source)
-    } else {
-      applyCompositionDependent()
+      if let source {
+        load(source)
+      }
+    } else if animationView.animation != nil {
+      applyLoopAndSpeed()
+      if autoPlay && (progressChanged || autoPlayTurnedOn) {
+        requestAutoPlay()
+      } else if progressChanged {
+        // Seeking ends a run in flight. It is a prop change, so it sends no finish.
+        run = nil
+        animationView.currentProgress = AnimationProgressTime(progress)
+      }
     }
   }
+
+  // MARK: Sources
 
   private func pendingSource() -> Source? {
     if let json = sourceJson { return .json(json) }
@@ -118,66 +210,292 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     return nil
   }
 
-  private func load(_ source: Source?) {
+  /// Steps 1 to 3 of a source change: forget the old load and run, then remove the old
+  /// composition so its frame is never drawn again.
+  private func clearComposition() {
+    loadGeneration &+= 1
+    loadTask?.cancel()
+    loadTask = nil
+    pendingStart = nil
+    run = nil
+    lastRange = nil
+    animationView.animation = nil
+  }
+
+  private func load(_ source: Source) {
+    let cache = cacheComposition ? LottieAnimationCache.shared : nil
     switch source {
-    case .none:
-      animationView.animation = nil
     case .json(let json):
-      guard let data = json.data(using: .utf8),
-            let animation = try? LottieAnimation.from(data: data) else {
-        emit(onAnimationFailure, "Unable to create the lottie animation object from the JSON source")
+      if let animation = cache?.animation(forKey: json) {
+        show(animation)
         return
       }
-      // Fires `animationLoaded`, which applies the composition-dependent props.
-      animationView.animation = animation
+      do {
+        let animation = try LottieAnimation.from(data: Data(json.utf8))
+        cache?.setAnimation(animation, forKey: json)
+        show(animation)
+      } catch {
+        emit(onAnimationFailure, "Unable to parse the Lottie JSON source: \(error)")
+      }
     case .name(let name):
-      let cache = cacheComposition ? LottieAnimationCache.shared : nil
       guard let animation = LottieAnimation.named(name, bundle: .main, animationCache: cache) else {
-        emit(onAnimationFailure, "Unable to find the lottie animation named \"\(name)\" in the main bundle")
+        emit(onAnimationFailure, "Unable to find the Lottie animation named \"\(name)\" in the main bundle")
         return
       }
-      animationView.animation = animation
-    case .dotLottie, .url:
-      // Phase 2: remote and dotLottie loading.
-      emit(onAnimationFailure, "URL and dotLottie sources are not implemented yet")
+      show(animation)
+    case .url(let raw):
+      fetch(raw, isDotLottie: false)
+    case .dotLottie(let raw):
+      fetch(raw, isDotLottie: true)
     }
   }
 
-  private func applyCompositionDependent() {
-    guard animationView.animation != nil else { return }
-    animationView.loopMode = loop ? .loop : .playOnce
-    animationView.animationSpeed = CGFloat(speed)
-    let progressChanged = progress != appliedProgress
-    appliedProgress = progress
-    if autoPlay {
-      if !animationView.isAnimationPlaying || progressChanged {
-        startPlayback(fromProgress: progress)
+  private enum Fetched {
+    case animation(LottieAnimation)
+    case dotLottie(DotLottieFile)
+    case failure(String)
+  }
+
+  /// Downloads and decodes off the main thread, then applies the result on the main thread only
+  /// while its load generation is current. `URLSession` also reads `file://` URLs.
+  private func fetch(_ raw: String, isDotLottie: Bool) {
+    let url = Self.resolveURL(raw)
+    let generation = loadGeneration
+    let task = URLSession.shared.dataTask(with: url) { [weak self] data, response, error in
+      let result = Self.decode(url: url, data: data, response: response, error: error, isDotLottie: isDotLottie)
+      DispatchQueue.main.async {
+        self?.fetched(result, generation: generation)
       }
-    } else if progressChanged {
+    }
+    loadTask = task
+    task.resume()
+  }
+
+  /// A scheme-less path is relative to the main bundle's resources.
+  private static func resolveURL(_ raw: String) -> URL {
+    if let url = URL(string: raw), url.scheme != nil { return url }
+    return URL(fileURLWithPath: raw, relativeTo: Bundle.main.resourceURL)
+  }
+
+  private static func decode(url: URL, data: Data?, response: URLResponse?, error: Error?, isDotLottie: Bool) -> Fetched {
+    let kind = isDotLottie ? "dotLottie file" : "Lottie animation"
+    if let error {
+      return .failure("Unable to load the \(kind) from \(url.absoluteString): \(error.localizedDescription)")
+    }
+    if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+      return .failure("Unable to load the \(kind) from \(url.absoluteString): HTTP \(http.statusCode)")
+    }
+    guard let data, !data.isEmpty else {
+      return .failure("Unable to load the \(kind) from \(url.absoluteString): no data")
+    }
+    if isDotLottie {
+      let filename = url.deletingPathExtension().lastPathComponent
+      switch DotLottieFile.SynchronouslyBlockingCurrentThread.loadedFrom(data: data, filename: filename) {
+      case .success(let file): return .dotLottie(file)
+      case .failure(let error): return .failure("Unable to read the dotLottie file from \(url.absoluteString): \(error)")
+      }
+    }
+    do {
+      return .animation(try LottieAnimation.from(data: data))
+    } catch {
+      return .failure("Unable to parse the Lottie animation from \(url.absoluteString): \(error)")
+    }
+  }
+
+  private func fetched(_ result: Fetched, generation: UInt64) {
+    guard generation == loadGeneration else { return }
+    loadTask = nil
+    switch result {
+    case .animation(let animation):
+      show(animation)
+    case .dotLottie(let file):
+      // Sets the archive's loop mode, speed and image provider, then the animation. Our props
+      // override the first two in `compositionLoaded()`.
+      animationView.loadAnimation(from: file)
+      imageProviderReplaced = true
+      guard animationView.animation != nil else {
+        emit(onAnimationFailure, "The dotLottie file has no animation")
+        return
+      }
+      compositionLoaded()
+    case .failure(let message):
+      emit(onAnimationFailure, message)
+    }
+  }
+
+  private func show(_ animation: LottieAnimation) {
+    animationView.animation = animation
+    compositionLoaded()
+  }
+
+  private func compositionLoaded() {
+    applyLoopAndSpeed()
+    if autoPlay {
+      requestAutoPlay()
+    } else {
       animationView.currentProgress = AnimationProgressTime(progress)
+      runPendingStartIfReady()
+    }
+    emit(onAnimationLoaded, ())
+  }
+
+  // MARK: Props that need no composition
+
+  private func applyRenderMode() {
+    let engine: RenderingEngineOption
+    switch renderMode {
+    case .automatic: engine = .automatic
+    case .hardware: engine = .coreAnimation
+    case .software: engine = .mainThread
+    }
+    guard animationView.configuration.renderingEngine != engine else { return }
+    // The setter rebuilds the layer in place: it drops the run's context and shows the first frame.
+    // Restore the frame and continue the run without a finish.
+    let frame = animationView.realtimeAnimationFrame
+    var configuration = animationView.configuration
+    configuration.renderingEngine = engine
+    animationView.configuration = configuration
+    guard animationView.animation != nil else { return }
+    animationView.currentFrame = frame
+    guard var run else { return }
+    if view.window != nil {
+      play(run.start.continued, runID: run.id)
+    } else {
+      run.restartOnWindowEntry = true
+      self.run = run
     }
   }
 
-  private func startAutoPlayIfNeeded() {
-    guard autoPlay, animationView.animation != nil, !animationView.isAnimationPlaying else { return }
-    startPlayback(fromProgress: progress)
+  private func applyImageProvider() {
+    guard imageProviderReplaced || imageAssetsFolder != appliedImageAssetsFolder else { return }
+    animationView.imageProvider = BundleImageProvider(bundle: .main, searchPath: imageAssetsFolder)
+    appliedImageAssetsFolder = imageAssetsFolder
+    imageProviderReplaced = false
   }
 
-  private func startPlayback(fromProgress progress: Double) {
-    let from = progress >= 1 ? 0 : progress
-    animationView.play(
-      fromProgress: AnimationProgressTime(from),
-      toProgress: 1,
-      loopMode: loop ? .loop : .playOnce,
-      completion: makeFinishCompletion()
-    )
+  private func applyTextFilters() {
+    guard textFiltersChanged else { return }
+    textFiltersChanged = false
+    let texts = Dictionary(textFiltersIOS.map { ($0.keypath, $0.text) }, uniquingKeysWith: { _, last in last })
+    animationView.textProvider = texts.isEmpty ? DefaultTextProvider() : DictionaryTextProvider(texts)
   }
 
-  private func makeFinishCompletion() -> LottieCompletionBlock {
-    return { [weak self] finished in
-      guard let self else { return }
-      self.emit(self.onAnimationFinish, !finished)
+  /// Value providers belong to the view, not the composition: Lottie applies them again to every
+  /// composition it loads, so they are set only when the prop changes.
+  private func applyColorFilters() {
+    guard colorFiltersChanged else { return }
+    colorFiltersChanged = false
+    for keypath in installedColorKeypaths {
+      animationView.removeValueProvider(for: keypath)
     }
+    installedColorKeypaths = []
+    for filter in colorFilters {
+      guard let rgba = UInt32(exactly: filter.color) else {
+        emit(onAnimationFailure, "Invalid colorFilters color \(filter.color) for keypath \"\(filter.keypath)\": expected 0xRRGGBBAA")
+        continue
+      }
+      let color = LottieColor(
+        r: Double((rgba >> 24) & 0xFF) / 255,
+        g: Double((rgba >> 16) & 0xFF) / 255,
+        b: Double((rgba >> 8) & 0xFF) / 255,
+        a: Double(rgba & 0xFF) / 255
+      )
+      let keypath = AnimationKeypath(keypath: "\(filter.keypath).**.Color")
+      animationView.setValueProvider(ColorValueProvider(color), keypath: keypath)
+      installedColorKeypaths.append(keypath)
+    }
+  }
+
+  // MARK: Playback
+
+  /// `loopMode` and `animationSpeed` add Lottie's in-flight animation again when set, so they are
+  /// set only when the value changes. For a run suspended by window exit that would play it
+  /// off-screen, so they wait for window entry.
+  private func applyLoopAndSpeed() {
+    guard let animation = animationView.animation else { return }
+    if run != nil && view.window == nil { return }
+    let loopMode: LottieLoopMode = loop ? .loop : .playOnce
+    if animationView.loopMode != loopMode {
+      animationView.loopMode = loopMode
+    }
+    let effectiveSpeed = duration.map { animation.duration * 1000 / $0 } ?? speed
+    // A range run takes its direction from the range, so it plays at |effectiveSpeed|.
+    let appliedSpeed = CGFloat(run?.isRange == true ? abs(effectiveSpeed) : effectiveSpeed)
+    if animationView.animationSpeed != appliedSpeed {
+      animationView.animationSpeed = appliedSpeed
+    }
+  }
+
+  private func requestAutoPlay() {
+    lastRange = nil
+    run = nil
+    requestStart(.whole(fromProgress: progress >= 1 ? 0 : progress))
+  }
+
+  /// The one start path. Starts now when the view is in a window and a composition is loaded,
+  /// otherwise keeps the start in the single `pendingStart` slot.
+  private func requestStart(_ start: Start) {
+    pendingStart = nil
+    if view.window != nil, animationView.animation != nil {
+      begin(start)
+    } else {
+      // Drop Lottie's saved context of a suspended run, so window entry does not restore it.
+      animationView.pause()
+      pendingStart = start
+    }
+  }
+
+  private func runPendingStartIfReady() {
+    guard let start = pendingStart, view.window != nil, animationView.animation != nil else { return }
+    pendingStart = nil
+    begin(start)
+  }
+
+  private func didEnterWindow() {
+    applyLoopAndSpeed()
+    if let run, run.restartOnWindowEntry {
+      self.run?.restartOnWindowEntry = false
+      play(run.start.continued, runID: run.id)
+    }
+    runPendingStartIfReady()
+  }
+
+  private func begin(_ start: Start) {
+    runCounter &+= 1
+    run = Run(id: runCounter, start: start)
+    applyLoopAndSpeed()
+    play(start, runID: runCounter)
+  }
+
+  private func play(_ start: Start, runID: UInt64) {
+    // Lottie calls the completion of a replaced or removed animation with `false`. Every
+    // interruption is reported by this class, so only a natural end of the current run counts.
+    let completion: LottieCompletionBlock = { [weak self] finished in
+      guard finished, let self, self.run?.id == runID else { return }
+      self.run = nil
+      self.emit(self.onAnimationFinish, false)
+    }
+    switch start {
+    case .whole(let fromProgress):
+      if let fromProgress {
+        animationView.currentProgress = AnimationProgressTime(fromProgress)
+      }
+      // Plays from the current frame (from the start when it is at the end).
+      animationView.play(completion: completion)
+    case .range(let from, let to, let restart):
+      if restart {
+        animationView.currentFrame = AnimationFrameTime(from)
+      }
+      animationView.play(fromFrame: AnimationFrameTime(from), toFrame: AnimationFrameTime(to), completion: completion)
+    }
+  }
+
+  /// Ends the run in flight with `onAnimationFinish(true)`. The state is cleared first, because the
+  /// handler can call back into this view.
+  private func interruptRun() {
+    guard run != nil else { return }
+    run = nil
+    emit(onAnimationFinish, true)
   }
 
   private func emit<Arguments>(_ callback: (any Callback<Arguments, Void>)?, _ arguments: Arguments) {
@@ -192,29 +510,36 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   // MARK: Methods
 
   func play(startFrame: Double?, endFrame: Double?) throws {
+    interruptRun()
     if let startFrame, let endFrame {
-      animationView.play(
-        fromFrame: AnimationFrameTime(startFrame),
-        toFrame: AnimationFrameTime(endFrame),
-        loopMode: loop ? .loop : .playOnce,
-        completion: makeFinishCompletion()
-      )
+      lastRange = (startFrame, endFrame)
+      requestStart(.range(from: startFrame, to: endFrame, restart: true))
     } else {
-      animationView.play(completion: makeFinishCompletion())
+      lastRange = nil
+      requestStart(.whole(fromProgress: nil))
     }
   }
 
   func reset() throws {
-    animationView.currentProgress = 0
+    interruptRun()
+    pendingStart = nil
     animationView.pause()
-    appliedProgress = 0
+    animationView.currentProgress = 0
   }
 
   func pause() throws {
+    interruptRun()
+    pendingStart = nil
     animationView.pause()
   }
 
   func resume() throws {
-    animationView.play(completion: makeFinishCompletion())
+    // A run in flight already continues (or will, on window entry), so there is nothing to resume.
+    guard run == nil else { return }
+    if let lastRange {
+      requestStart(.range(from: lastRange.from, to: lastRange.to, restart: false))
+    } else {
+      requestStart(.whole(fromProgress: nil))
+    }
   }
 }
