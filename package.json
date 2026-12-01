@@ -1,13 +1,50 @@
 {
-  "name": "nitro-ui-lottie-repo",
-  "private": true,
+  "name": "nitro-ui-lottie",
+  "version": "0.1.0",
+  "description": "Lottie animations for NitroUI, backed by lottie-ios and lottie-android.",
   "type": "module",
+  "workspaces": [
+    "example",
+    "example/Modules/*"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "imports": {
+    "#nitro/*": "./nitrogen/generated/shared/javascript/*.cjs"
+  },
   "scripts": {
-    "install:example": "bun install --cwd example",
-    "prepare:example": "bun run --cwd example nitro-ui prepare",
-    "typecheck": "bun run --cwd example typecheck",
-    "specs": "bun run --cwd packages/nitro-ui-lottie specs",
-    "ios": "bun run --cwd example ios",
-    "android": "bun run --cwd example android"
-  }
+    "specs": "bun run --bun nitrogen",
+    "typecheck": "tsc --noEmit",
+    "example:prepare": "bun run --cwd example nitro-ui prepare",
+    "example:ios": "bun run --cwd example ios",
+    "example:android": "bun run --cwd example android"
+  },
+  "dependencies": {
+    "nitro-core": "1.0.0-alpha.nightly.137.gd4793c40b8b8",
+    "nitro-ui-renderer": "0.2.0",
+    "react": "19.3.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "nitro-ui-cli": "0.2.0",
+    "nitrogen": "1.0.0-alpha.nightly.137.gd4793c40b8b8",
+    "typescript": "7.0.2"
+  },
+  "license": "Apache-2.0",
+  "files": [
+    "src",
+    "ios",
+    "android",
+    "!android/build",
+    "!android/.cxx",
+    "!android/.gradle",
+    "!ios/.build",
+    "nitrogen/generated",
+    "Package.swift",
+    "nitro.json",
+    "README.md",
+    "LICENSE"
+  ]
 }

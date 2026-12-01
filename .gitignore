@@ -1,6 +1,9 @@
 # Dependencies (any depth)
 node_modules/
 
+# Nitrogen output of the package at the repo root (not example/)
+/nitrogen/generated/
+
 # Swift / Xcode
 .build/
 .swiftpm/
