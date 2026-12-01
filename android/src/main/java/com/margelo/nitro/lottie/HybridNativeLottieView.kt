@@ -426,15 +426,20 @@ private constructor(
     animationView.setComposition(composition)
     // The animator keeps the previous frame across compositions: always seek to `progress`.
     applyCompositionDependent(seek = true)
-    if (autoPlay) requestStart(Start.AutoPlay) else runPendingStartIfReady()
+    // An explicit start that waited for this load wins over autoPlay.
+    if (autoPlay && pendingStart == null) requestStart(Start.AutoPlay) else runPendingStartIfReady()
     // A start above can emit nothing, so the generation is still the one that loaded.
     onAnimationLoaded?.callOnUI()
   }
 
   // ---- Playback ----
 
+  /** An explicit start replaces any pending start; an autoPlay start never replaces an explicit one. */
   private fun requestStart(start: Start) {
-    if (isReady()) runStart(start) else pendingStart = start
+    when {
+      isReady() -> runStart(start)
+      start != Start.AutoPlay || pendingStart == null -> pendingStart = start
+    }
   }
 
   private fun isReady() = animationView.isAttachedToWindow && animationView.composition != null

@@ -99,8 +99,7 @@ glyphs to font rendering.
   always send `false`, and native code cannot tell absent from `false`, so mapping `false` to a
   software layer would put every view on a CPU-rendered layer by default. An app that wants
   software rendering uses `renderMode: 'SOFTWARE'`, lottie's own software path.
-- When `autoPlay` is `true`, the `autoPlay` start requested by a finished load replaces a `play()`
-  that was called earlier while the composition loaded. This follows the spec's "a newer start
-  replaces it".
+- A `play()` or `resume()` called while the composition loads runs when it loads, also when
+  `autoPlay` is `true`: an explicit start wins over `autoPlay` (spec and ADR 0015).
 - An unused null-valued color callback stays on a removed key path until the next composition.
   It has no visible effect.
