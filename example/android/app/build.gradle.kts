@@ -15,18 +15,9 @@ android {
     versionCode = 1
     versionName = "1.0"
   }
-  signingConfigs {
-    getByName("debug") {
-      storeFile = file("debug.keystore")
-      storePassword = "android"
-      keyAlias = "androiddebugkey"
-      keyPassword = "android"
-    }
-  }
+  // Debug builds use the default debug signing config of the Android Gradle plugin
+  // (~/.android/debug.keystore, created on first build). No keystore is in the repository.
   buildTypes {
-    getByName("debug") {
-      signingConfig = signingConfigs.getByName("debug")
-    }
     getByName("release") {
       // Caution! In production, you need to generate your own keystore file.
       // See https://developer.android.com/studio/publish/app-signing.
