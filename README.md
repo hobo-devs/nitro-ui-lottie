@@ -180,7 +180,8 @@ minor and `fix` or `perf` bumps the patch.
 - Merging the release PR creates the `vX.Y.Z` tag and GitHub release, and publishes that version
   on `latest`.
 - CI does not start on the release PR by itself. Close and reopen the PR to run it.
-- If a release publish fails, run the Publish workflow by hand on `main` with `latest`.
+- If a release publish fails, use "Re-run failed jobs" on that Publish run (not "Re-run all
+  jobs", which publishes a preview instead).
 
 See [ADR 0020](docs/adr/0020-release-please.md) for the details.
 

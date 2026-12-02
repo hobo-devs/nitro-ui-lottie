@@ -56,10 +56,14 @@ Release-please runs in manifest mode inside `.github/workflows/publish.yml`.
 - Previews: `package.json` now changes only at a release. When its version is already on npm,
   previews use the next patch (`0.1.1-preview.N.gSHA` after `0.1.0`), so they sort above the
   release.
+- If the publish job of a release push fails, use "Re-run failed jobs" on that run. The
+  `release-please` job succeeded, so it is not run again and its outputs (`release_created`,
+  `tag_name`) stay, and the publish job builds the tag again. Do not use "Re-run all jobs": a new
+  `release-please` run finds the release already made, sets `release_created` to `false`, and
+  publishes a preview.
 - The manual run stays. `preview` builds a preview. `latest` publishes the `package.json` version
-  and fails if npm already has it. This is the recovery path: if the publish job of a release push
-  fails, a re-run of that workflow run sees `release_created` as `false` (the release already
-  exists) and would publish a preview. Run the workflow by hand with `latest` instead.
+  and fails if npm already has it. It is the fallback when the run cannot be re-run. It checks out
+  `main`, not the tag, so use it only while `main` has no commits after the release.
 - No PAT or GitHub App secret is added.
 
 ## Consequences

@@ -9,7 +9,7 @@ name: Publish
 #   release-please creates the tag and GitHub release, and the version is published on `latest`.
 #   Any other push publishes a preview build `<version>-preview.<run>.g<sha7>` on `preview`.
 # - Manual run on main: publishes a preview build, or the version in package.json on `latest`.
-#   The `latest` run is the recovery path when a release publish failed.
+#   If a release publish fails, use "Re-run failed jobs"; a manual `latest` run is the fallback.
 #   A manual run on another branch skips the job.
 
 on:
