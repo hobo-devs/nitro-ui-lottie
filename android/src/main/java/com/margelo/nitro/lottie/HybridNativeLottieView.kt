@@ -511,7 +511,19 @@ private constructor(
     // A start without a range clears the stored range; an autoPlay start that lost to an explicit
     // start did not happen, so it keeps it (as on iOS).
     if (start == Start.AutoPlay) storedRange = null
-    if (isReady()) runStart(start) else pendingStart = start
+    if (isReady()) {
+      runStart(start)
+      return
+    }
+    // Only an autoPlay start comes here with a run in flight (play() ends it first, resume() does
+    // nothing). It replaces that run without onAnimationFinish, as a seek does. So end the run now:
+    // pause(), reset() and resume() must not see it, and pauseAnimation() cancels lottie's restore
+    // of a run suspended by window exit.
+    if (runInFlight) {
+      runInFlight = false
+      animationView.pauseAnimation()
+    }
+    pendingStart = start
   }
 
   private fun isReady() = animationView.isAttachedToWindow && animationView.composition != null

@@ -74,7 +74,8 @@ export * from '#nitro/NativeLottieView'
  *   continues from an observer view on entry, because lottie-ios's own restore jumped the frame
  *   when a setter ran after it (ADR 0017). A run suspended by window exit is still in flight:
  *   `play()`, `pause()` and `reset()` on it send `onAnimationFinish(true)` and cancel its
- *   continuation on entry. Track the run in flight yourself; do not depend on the library's
+ *   continuation on entry. An accepted `autoPlay` start ends it without a finish (see `autoPlay`).
+ *   Track the run in flight yourself; do not depend on the library's
  *   completion for a suspended run.
  * - Seek. A `progress` change while `autoPlay` is `false` ends a run in flight without
  *   `onAnimationFinish` (also a run suspended by window exit, which then does not continue), clears
@@ -174,7 +175,11 @@ export declare class NativeLottieView extends View {
    * when `progress >= 1`, only when: a composition finishes loading while `autoPlay` is `true`;
    * `autoPlay` changes from `false` to `true`; or `progress` changes while `autoPlay` is `true`.
    * Other commits and window entry do not restart a run that ended, was paused or was reset.
-   * `true -> false` does not stop playback.
+   * `true -> false` does not stop playback. A start that is not dropped for a pending explicit start
+   * replaces the run in flight without `onAnimationFinish`, as a seek does. This also holds while
+   * the start waits for a window: the run in flight (also one suspended by window exit) ends at
+   * once, so it does not continue on window entry, `pause()` and `reset()` send nothing for it, and
+   * `resume()` is not ignored.
    */
   autoPlay: boolean
 

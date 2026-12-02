@@ -70,7 +70,10 @@ ended 19.9 s after its start, with no `onAnimationFinish` while away.
 **Run tracking.** One `runInFlight` flag is the finish latch. `play()`, `pause()`, `reset()`, a seek
 and a source change clear it before they call into Lottie, so the cancel and end events of our own
 calls find it `false`. The view listens only to `onAnimationEnd` and emits `false` when `runInFlight` is
-`true`. An `autoPlay` restart and `resume()` keep the run in flight and emit nothing.
+`true`. `resume()` keeps the run in flight and emits nothing. An `autoPlay` start replaces the run
+in flight and emits nothing. When that start waits for a window, it clears `runInFlight` and calls
+`pauseAnimation()`, which cancels lottie's restore of a run suspended by window exit (spec
+`autoPlay`, ADR 0015).
 
 **Seeks, ranges and `resume()`** (spec "Seek", "Whole composition" and "Stored range").
 
