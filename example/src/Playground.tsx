@@ -52,6 +52,7 @@ export function Playground() {
   const [colorFilter, setColorFilter] = useState<ColorFilterChoice>('none')
   const [textFilters, setTextFilters] = useState(false)
   const [cacheComposition, setCacheComposition] = useState(true)
+  const [recyclingKey, setRecyclingKey] = useState(0)
   const [mergePaths, setMergePaths] = useState(false)
   const [opacityToLayers, setOpacityToLayers] = useState(false)
   const [safeMode, setSafeMode] = useState(false)
@@ -78,6 +79,7 @@ export function Playground() {
           <LottieView
             ref={lottie}
             source={option.source}
+            recyclingKey={String(recyclingKey)}
             loop={loop}
             autoPlay={autoPlay}
             speed={speed}
@@ -116,6 +118,12 @@ export function Playground() {
         <Section title="Source">
           <Segmented options={sourceOptions.map((candidate) => candidate.id)} value={sourceId} onChange={setSourceId} label={(id) => sourceOptions.find((candidate) => candidate.id === id)?.label ?? id} />
           <Toggle label="cacheComposition" value={cacheComposition} onChange={setCacheComposition} />
+          <Row>
+            <Button small title="recyclingKey++" onPress={() => { add(`recyclingKey ${recyclingKey + 1}`, 'call'); setRecyclingKey(recyclingKey + 1) }} />
+          </Row>
+          <RendererText color={theme.secondary} fontSize={12} layout={{ marginTop: 4 }}>
+            {`recyclingKey ${recyclingKey}. A new key reloads the same source, as a reused list row does, and autoPlay starts it again.`}
+          </RendererText>
         </Section>
 
         <Section title="Methods">
