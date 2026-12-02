@@ -127,6 +127,8 @@ private constructor(
   private var pendingStart: Start? = null
   private var runInFlight = false
   private var direction = Direction.FROM_SPEED
+  /** The range of the last play(start, end), which only resume() uses (spec "Stored range"). */
+  private var storedRange: Start.Range? = null
   private var previousProgress = 0.0
   private var previousAutoPlay = false
 
@@ -360,6 +362,7 @@ private constructor(
     // Ends the run without onAnimationFinish: the cancel below finds runInFlight false.
     runInFlight = false
     direction = Direction.FROM_SPEED
+    storedRange = null
     if (loadTask != null && LottieDebugCounters.enabled) LottieDebugCounters.loadsAbandoned++
     cancelLoad()
     // cancelAnimation() also resets the drawable's restore-on-visible for a suspended run, which
@@ -487,12 +490,17 @@ private constructor(
 
   // ---- Playback ----
 
-  /** An explicit start replaces any pending start; an autoPlay start never replaces an explicit one. */
+  /**
+   * play() replaces any pending start. resume() and an autoPlay start replace only a pending
+   * autoPlay start: a pending play() or resume() stays unchanged, with its range and its seek.
+   */
   private fun requestStart(start: Start) {
-    when {
-      isReady() -> runStart(start)
-      start != Start.AutoPlay || pendingStart == null -> pendingStart = start
-    }
+    val pending = pendingStart
+    if ((start == Start.Resume || start == Start.AutoPlay) && pending != null && pending != Start.AutoPlay) return
+    // A start without a range clears the stored range; an autoPlay start that lost to an explicit
+    // start did not happen, so it keeps it (as on iOS).
+    if (start == Start.AutoPlay) storedRange = null
+    if (isReady()) runStart(start) else pendingStart = start
   }
 
   private fun isReady() = animationView.isAttachedToWindow && animationView.composition != null
@@ -505,30 +513,56 @@ private constructor(
   }
 
   private fun runStart(start: Start) {
+    // isReady() checked it.
+    val composition = animationView.composition ?: return
     runInFlight = true
     when (start) {
-      is Start.Range -> {
-        val reversed = start.startFrame > start.endFrame
-        val low = minOf(start.startFrame, start.endFrame).toInt()
-        val high = maxOf(start.startFrame, start.endFrame).toInt()
-        animationView.setMinAndMaxFrame(low, high)
-        direction = if (reversed) Direction.BACKWARD else Direction.FORWARD
-        applySpeed()
-        animationView.playAnimation()
-      }
-      Start.Whole -> {
-        animationView.setMinAndMaxProgress(0f, 1f)
-        direction = Direction.FROM_SPEED
-        applySpeed()
-        animationView.resumeAnimation()
-      }
-      Start.Resume -> animationView.resumeAnimation()
+      is Start.Range -> playRange(composition, start, fromCurrentFrame = false)
+      Start.Whole -> playWhole()
+      // The min and max frames of an earlier range can still be on the animator: a run without a
+      // stored range plays the whole composition, as play() does.
+      Start.Resume -> storedRange?.let { playRange(composition, it, fromCurrentFrame = true) } ?: playWhole()
       Start.AutoPlay -> {
         direction = Direction.FROM_SPEED
         applySpeed()
         seekWhole(if (progress >= 1.0) 0f else progress.toFloat())
         animationView.resumeAnimation()
       }
+    }
+  }
+
+  /** The whole composition from the current frame, with the sign of the effective speed. */
+  private fun playWhole() {
+    animationView.setMinAndMaxProgress(0f, 1f)
+    direction = Direction.FROM_SPEED
+    applySpeed()
+    animationView.resumeAnimation()
+  }
+
+  /**
+   * A range run. The range sets the direction (setMinAndMaxFrame throws when min > max).
+   * playAnimation() starts at `startFrame`. With [fromCurrentFrame] (resume()), the run continues
+   * from the current frame when that frame is inside the range and before its end.
+   */
+  private fun playRange(composition: LottieComposition, range: Start.Range, fromCurrentFrame: Boolean) {
+    val reversed = range.startFrame > range.endFrame
+    // Read first: a new min and max frame clamps the frame and drops its fraction.
+    val progressBefore = animationView.progress
+    val frame = composition.getFrameForProgress(progressBefore)
+    animationView.setMinAndMaxFrame(minOf(range.startFrame, range.endFrame).toInt(), maxOf(range.startFrame, range.endFrame).toInt())
+    direction = if (reversed) Direction.BACKWARD else Direction.FORWARD
+    // Both playAnimation() and resumeAnimation() read the direction from the speed sign.
+    applySpeed()
+    // A frame at the end of the range (a finished run) starts again from `startFrame`, as
+    // resumeAnimation() itself does. 0.01 absorbs the float round trip through progress.
+    val min = animationView.minFrame
+    val max = animationView.maxFrame
+    val inside = if (reversed) frame > min + 0.01f && frame <= max else frame >= min && frame < max - 0.01f
+    if (fromCurrentFrame && inside) {
+      animationView.progress = progressBefore
+      animationView.resumeAnimation()
+    } else {
+      animationView.playAnimation()
     }
   }
 
@@ -546,6 +580,7 @@ private constructor(
   override fun play(startFrame: Double?, endFrame: Double?) {
     val start = if (startFrame != null && endFrame != null) Start.Range(startFrame, endFrame) else Start.Whole
     if (interruptRun()) emitFinish(true)
+    storedRange = start as? Start.Range
     requestStart(start)
   }
 
