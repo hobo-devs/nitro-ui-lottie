@@ -80,7 +80,7 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   var sourceJson: String?
   var sourceURL: String?
   var sourceDotLottieURI: String?
-  // Stored only. A change must reload like a source change (spec "Sources and list reuse").
+  // A change reloads like a source change (spec "Sources and list reuse").
   var recyclingKey: String?
   var resizeMode: LottieResizeMode = .contain
   var renderMode: LottieRenderMode = .automatic
@@ -146,6 +146,7 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   }
 
   private var appliedSource: Source?
+  private var appliedRecyclingKey: String?
   private var loadGeneration: UInt64 = 0
   private var loadTask: URLSessionDataTask?
 
@@ -183,7 +184,9 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     }
 
     let source = pendingSource()
-    let sourceChanged = source != appliedSource
+    // A new item in a reused view can have the same source; its key marks it as new.
+    let sourceChanged = source != appliedSource || recyclingKey != appliedRecyclingKey
+    appliedRecyclingKey = recyclingKey
     if sourceChanged {
       clearComposition()
     }
