@@ -36,10 +36,17 @@ with animations turned off in system settings ends at once with an end event.
 
 ## Decision
 
-**Window exit and entry** use the library mechanism. We add no code on exit. Entry runs only
+**Window exit and entry** use the library mechanism, with one addition on exit (below). Entry runs only
 `pendingStart`. Checked on the emulator: a 14.8 s non-looping run that spent 8 s on another tab
 ended 19.9 s after its start, with no `onAnimationFinish` while away.
 
+- `View.dispatchDetachedFromWindow()` calls `onVisibilityAggregated(false)` only when the view is
+  shown at that moment. A view removed under a hidden ancestor keeps a visible drawable, and its
+  animator keeps running off-window. Phase 3 saw this on the emulator: after the perf list screens
+  were popped from the navigation stack, 12 of their views were still playing with no window
+  (debug counters, ADR 0018). So `onViewDetachedFromWindow` hides a still-visible drawable
+  (`setVisible(false, false)`), which is the same call `ImageView` makes. Lottie pauses and records
+  the restore, and the next aggregated visibility (`true`) resumes it.
 - A source change calls `animationView.cancelAnimation()` before
   `(drawable as? LottieDrawable)?.clearComposition()`, so a suspended run is not restored on the
   new composition.
