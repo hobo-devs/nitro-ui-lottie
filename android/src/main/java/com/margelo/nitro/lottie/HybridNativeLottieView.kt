@@ -2,10 +2,14 @@ package com.margelo.nitro.lottie
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
+import android.content.res.AssetManager
 import android.graphics.ColorFilter
+import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.view.View
 import android.widget.ImageView
+import com.airbnb.lottie.FontAssetDelegate
 import com.airbnb.lottie.LottieAnimationView
 import com.airbnb.lottie.LottieComposition
 import com.airbnb.lottie.LottieCompositionFactory
@@ -162,6 +166,7 @@ private constructor(
     animationView.scaleType = ImageView.ScaleType.FIT_CENTER
     animationView.addAnimatorListener(animatorListener)
     animationView.addOnAttachStateChangeListener(attachListener)
+    animationView.setFontAssetDelegate(AssetOrSystemFonts.delegate(animationView.context.assets))
   }
 
   override fun afterUpdate() {
@@ -551,5 +556,66 @@ private constructor(
       val view = LottieAnimationView(AndroidHost.context)
       return HybridNativeLottieView(view, ViewState(view))
     }
+  }
+}
+
+/**
+ * Fonts for text layers drawn with a font: a text filter (`TextDelegate`) or an animation without
+ * glyphs. lottie-android alone throws "Font asset not found" from `draw()` when
+ * `assets/fonts/<family>.ttf` is missing, which crashes the app. v8 used React Native's font manager
+ * here; this keeps its result without React Native: an app font from `assets/fonts/` (font name,
+ * then family; `.ttf`, then `.otf`), else the system font with the style's weight (ADR 0016).
+ */
+private object AssetOrSystemFonts {
+  private val typefaces = HashMap<String, Typeface>()
+
+  fun delegate(assets: AssetManager): FontAssetDelegate =
+    object : FontAssetDelegate() {
+      override fun fetchFont(fontFamily: String): Typeface = typeface(assets, fontFamily, fontFamily, "")
+
+      override fun fetchFont(fontFamily: String, fontStyle: String, fontName: String): Typeface =
+        typeface(assets, fontName, fontFamily, fontStyle)
+    }
+
+  private fun typeface(assets: AssetManager, name: String, family: String, style: String): Typeface =
+    typefaces.getOrPut("$name|$family|$style") { fromAssets(assets, name, family) ?: system(family, style) }
+
+  private fun fromAssets(assets: AssetManager, name: String, family: String): Typeface? {
+    for (base in listOf(name, family)) {
+      for (extension in listOf(".ttf", ".otf")) {
+        try {
+          return Typeface.createFromAsset(assets, "fonts/$base$extension")
+        } catch (_: RuntimeException) {
+          // Not in the app's assets; try the next file, then the system font.
+        }
+      }
+    }
+    return null
+  }
+
+  /** The system font for the family, with the weight of the style name as v8 mapped it. */
+  private fun system(family: String, style: String): Typeface {
+    val italic = style.contains("Italic")
+    val weight =
+      when {
+        style.contains("Thin") -> 100
+        style.contains("Light") -> 300
+        style.contains("Medium") -> 500
+        style.contains("SemiBold") || style.contains("Semibold") -> 600
+        style.contains("Bold") -> 700
+        style.contains("Black") || style.contains("Heavy") -> 900
+        else -> 400
+      }
+    val base = Typeface.create(family, Typeface.NORMAL)
+    if (Build.VERSION.SDK_INT >= 28) return Typeface.create(base, weight, italic)
+    val bold = weight >= 600
+    val flags =
+      when {
+        bold && italic -> Typeface.BOLD_ITALIC
+        bold -> Typeface.BOLD
+        italic -> Typeface.ITALIC
+        else -> Typeface.NORMAL
+      }
+    return Typeface.create(base, flags)
   }
 }
