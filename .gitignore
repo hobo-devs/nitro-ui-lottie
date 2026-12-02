@@ -23,3 +23,7 @@ local.properties
 *.log
 .env*
 *.tgz
+
+# Signing keys
+*.keystore
+*.jks
