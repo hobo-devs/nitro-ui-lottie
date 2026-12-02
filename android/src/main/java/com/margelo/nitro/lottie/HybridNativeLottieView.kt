@@ -31,6 +31,7 @@ import com.margelo.nitro.renderer.ViewOperations
 import com.margelo.nitro.renderer.ViewState
 import java.io.File
 import java.io.FileInputStream
+import java.io.InputStream
 import java.util.zip.ZipInputStream
 import kotlin.math.abs
 
@@ -451,8 +452,9 @@ private constructor(
       scheme == "http" || scheme == "https" -> LottieCompositionFactory.fromUrl(context, location, key)
       scheme == "file" || (scheme == null && location.startsWith("/")) -> {
         val path = if (scheme == "file") Uri.parse(location).path ?: location else location
-        // Both factory calls close the stream, also on a cache hit.
-        val stream = FileInputStream(File(path))
+        // Both factory calls close the stream, also on a cache hit, which then did no file I/O.
+        // A miss opens the file on lottie's executor, not on the main thread.
+        val stream = FileOnFirstRead(File(path))
         if (archive) LottieCompositionFactory.fromZipStream(context, ZipInputStream(stream), key)
         else LottieCompositionFactory.fromJsonInputStream(stream, key)
       }
@@ -665,6 +667,23 @@ private constructor(
       val view = LottieAnimationView(AndroidHost.context)
       return HybridNativeLottieView(view, ViewState(view))
     }
+  }
+}
+
+/** A file stream that opens the file at its first read. Closing an unread stream does nothing. */
+private class FileOnFirstRead(private val file: File) : InputStream() {
+  private var stream: FileInputStream? = null
+
+  private fun opened(): FileInputStream = stream ?: FileInputStream(file).also { stream = it }
+
+  override fun read(): Int = opened().read()
+
+  override fun read(buffer: ByteArray, offset: Int, length: Int): Int = opened().read(buffer, offset, length)
+
+  override fun available(): Int = stream?.available() ?: 0
+
+  override fun close() {
+    stream?.close()
   }
 }
 
