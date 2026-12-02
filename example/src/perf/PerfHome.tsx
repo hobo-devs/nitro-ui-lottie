@@ -6,11 +6,21 @@ export type PerfRoutes = {
   PerfHome: undefined
   RecycledList: undefined
   CacheList: undefined
+  GridStress: undefined
+  Churn: undefined
+  PropStorm: undefined
+  SourceSwap: undefined
+  RenderModes: undefined
 }
 
 const tests: { route: Exclude<keyof PerfRoutes, 'PerfHome'>; title: string; detail: string }[] = [
   { route: 'RecycledList', title: 'Recycled list', detail: '600 rows in a native List: reuse, off-screen playback, stale callbacks' },
   { route: 'CacheList', title: 'Cache on vs off', detail: 'The same list with cacheComposition on and off: loads and bind time' },
+  { route: 'GridStress', title: 'Grid stress', detail: '1 to 100 LottieViews playing at once' },
+  { route: 'Churn', title: 'Mount/unmount churn', detail: '50 views mounted and unmounted per cycle' },
+  { route: 'PropStorm', title: 'Prop storm', detail: 'progress set from requestAnimationFrame every frame' },
+  { route: 'SourceSwap', title: 'Source swap', detail: 'JSON, URL, dotLottie and a broken URL in quick turns' },
+  { route: 'RenderModes', title: 'Render modes', detail: 'A heavy animation in AUTOMATIC, HARDWARE and SOFTWARE' },
 ]
 
 function TestRow({ title, detail, onPress, last }: { title: string; detail: string; onPress: () => void; last: boolean }) {
