@@ -86,10 +86,18 @@ in flight and emits nothing. When that start waits for a window, it clears `runI
   runs them on the next composition.
 - `play(start, end)` stores its range at the call. `play()` without frames, an `autoPlay` start
   that is not dropped for a pending explicit start, and a source change clear it (as iOS).
+- A range run clamps both frames to `composition.startFrame` to `endFrame` first.
+  `setMinAndMaxFrame(min, max)` takes integers and sets lottie's max frame to `max + 0.99`.
 - `resume()` with a stored range reads the frame first, sets the range and the speed sign, then
   calls `resumeAnimation()` (after it restores the exact frame) when the frame was inside the
-  range and not at its end, else `playAnimation()`, which starts at `startFrame`. So `resume()`
-  after a finished range run plays the range again.
+  range, else `playAnimation()`, which starts at `startFrame`. Inside is from lottie's bound at
+  the start side up to more than 0.01 frame before the clamped `endFrame`; the end side does not
+  use lottie's `endFrame + 0.99`. So `resume()` after a finished range run (parked at
+  `endFrame + 0.99`) and at exactly `endFrame` plays the range again, as on iOS.
+- The window-entry continuation is lottie's own restore (`resumeAnimation()` on the paused
+  animator). It jumps only when the frame is exactly at the max frame in the play direction,
+  where a run in flight never pauses: a run that reaches it ends or loops in the same frame
+  callback. So it never rewinds.
 - `resume()` and an `autoPlay` start replace only a pending `autoPlay` start. A pending `play()`
   keeps its range and its seek to `startFrame`.
 

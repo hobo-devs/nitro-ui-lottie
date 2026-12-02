@@ -68,7 +68,8 @@ export * from '#nitro/NativeLottieView'
  *   a source change (also a `recyclingKey` change) and a seek (below) clear it. lottie-ios 4.6.0
  *   does not queue `play()` until a window, so this deferral is ours on both platforms.
  * - Window exit pauses a run in flight at its frame, without `onAnimationFinish`; window entry
- *   continues it once, from that frame. This result is required; the mechanism is per platform.
+ *   continues it once, from that frame. It never rewinds, also near or at the run's end (a run at
+ *   its end then ends). This result is required; the mechanism is per platform.
  *   Android uses `LottieDrawable` visibility, and on exit hides a drawable that is still visible
  *   (a view removed under a hidden parent) (ADR 0016). iOS pauses explicitly on exit and
  *   continues from an observer view on entry, because lottie-ios's own restore jumped the frame
@@ -86,11 +87,16 @@ export * from '#nitro/NativeLottieView'
  *   earlier `play(start, end)`: progress 0 to 1 maps to the composition's first to last frame, and
  *   `reset()` goes to its first frame. A range left on the player (Android min and max frames) must
  *   not clamp them.
+ * - Range frames. A range run first clamps both frames to the composition's frame bounds (iOS
+ *   `animation.startFrame` to `endFrame`, Android `composition.startFrame` to `endFrame`). A frame
+ *   is inside the range when it is at or after `startFrame` and strictly before `endFrame` in the
+ *   play direction, by more than 0.01 frame.
  * - Stored range. `play(start, end)` stores its range and direction. Only `resume()` uses it. A start
  *   without a range (`play()` with no frames, an `autoPlay` start) and a source change clear it. A
  *   seek, `reset()` and `pause()` keep it. `resume()` with a stored range plays that range in its
  *   direction: from the current frame when that frame is inside the range, else from its
- *   `startFrame`.
+ *   `startFrame`. So `resume()` after a finished range run (at or past `endFrame`) plays the range
+ *   again.
  * - `resume()` with an explicit start pending keeps that start unchanged. A pending
  *   `play(start, end)` keeps its range, its direction and its seek to `startFrame`. `resume()`
  *   replaces only a pending `autoPlay` start.
@@ -219,8 +225,8 @@ export declare class NativeLottieView extends View {
    * `resumeAnimation()`), with the sign of `effectiveSpeed`.
    * With a range, the range sets the direction and the sign of `speed` is ignored.
    * `startFrame > endFrame` plays backwards on both platforms:
-   * - iOS: `play(fromFrame:toFrame:loopMode:completion:)` with the frames as given and
-   *   `animationSpeed = |effectiveSpeed|`.
+   * - iOS: `play(fromFrame:toFrame:loopMode:completion:)` with the frames clamped to the
+   *   composition (see "Range frames") and `animationSpeed = |effectiveSpeed|`.
    * - Android: `setMinAndMaxFrame(min, max)` (it throws when min > max), applied speed
    *   `-|effectiveSpeed|` when reversed and `+|effectiveSpeed|` otherwise, then `playAnimation()`.
    * The stored `speed` never changes. Later `speed`/`duration` changes keep the run's direction.
