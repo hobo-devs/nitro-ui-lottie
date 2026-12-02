@@ -101,8 +101,7 @@ does not come before the observer in `subviews`, and then clears the flag. With 
 handler ran before ours. Release builds have neither the recorder nor the check.
 
 **Prop application.** `loopMode`, `animationSpeed`, `configuration`, `imageProvider`,
-`textProvider` and the color value providers are set only when their value changes. While a run
-is suspended off-window, `loop`, `speed` and `duration` changes wait for window entry. `progress`
+`textProvider` and the color value providers are set only when their value changes. `progress`
 and `autoPlay` are compared with their values at the previous `afterUpdate()`, which is updated
 in every `afterUpdate()`, also with no composition. A suspended run has no Lottie context, so
 `loop`, `speed` and `duration` changes apply off-window at once. `contentMode` is set only when
