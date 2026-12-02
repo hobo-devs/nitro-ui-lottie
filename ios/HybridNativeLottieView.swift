@@ -614,7 +614,12 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
       // Plays from the current frame (from the start when it is at the end).
       animationView.play(completion: completion)
     case .range(let from, let to, let restart):
-      if restart {
+      // A continued range plays on from the current frame only when that frame is inside the range
+      // and not at its end frame (a finished run plays the range again). The engines round and
+      // clamp this edge differently, so we seek to `from` ourselves.
+      let frame = Double(animationView.currentFrame)
+      let inside = min(from, to) <= frame && frame <= max(from, to) && abs(frame - to) >= 0.5
+      if restart || !inside {
         animationView.currentFrame = AnimationFrameTime(from)
       }
       animationView.play(fromFrame: AnimationFrameTime(from), toFrame: AnimationFrameTime(to), completion: completion)
@@ -676,8 +681,8 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     // A pending `play()` or `resume()` stays as it is: a pending `play(start, end)` keeps its seek
     // to `start`. `resume()` replaces only a pending `autoPlay` start.
     if pendingStart != nil && pendingStartIsExplicit { return }
-    // With a stored range, Lottie continues from the current frame when it is inside the range and
-    // starts at the range's start frame otherwise (both engines).
+    // A stored range continues from the current frame when it is inside the range, else it starts
+    // at the range's start frame (see `play(_:runID:)`).
     if let lastRange {
       requestStart(.range(from: lastRange.from, to: lastRange.to, restart: false), explicit: true)
     } else {
