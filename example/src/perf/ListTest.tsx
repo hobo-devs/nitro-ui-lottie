@@ -52,8 +52,13 @@ function sourceFor(index: number, mixed: boolean): RowSource {
 /** Counts shared by every row. Rows write it from callbacks; the screen reads it on a timer. */
 class Tally {
   binds = 0
-  /** Rebinds where the new row has the same source, so nothing reloads. */
+  /**
+   * Rebinds where the new row has the same source as the cell's previous row. Only `recyclingKey`
+   * changes, so each one must reload and play again from the start (ADR 0015).
+   */
   sameSourceRebinds = 0
+  /** Same-source rebinds that got their own `onAnimationLoaded` (or a failure for the broken URL). */
+  sameSourceReplays = 0
   bindMs: number[] = []
   loaded = 0
   failures = 0
@@ -70,6 +75,7 @@ class Tally {
   reset() {
     this.binds = 0
     this.sameSourceRebinds = 0
+    this.sameSourceReplays = 0
     this.bindMs = []
     this.loaded = 0
     this.failures = 0
@@ -96,10 +102,12 @@ function ListRow({ index, mixed, cache, lottie, tally }: { index: number; mixed:
   const row = sourceFor(index, mixed)
   // One binding per row index shown by this cell. Mutated in render on purpose: the list binds a
   // cell synchronously, and callbacks of this binding must compare with what the cell shows now.
-  const cell = useRef({ number: 0, index: -1, loaded: 0, bindStart: 0, source: '' })
+  const cell = useRef({ number: 0, index: -1, loaded: 0, bindStart: 0, source: '', sameSource: false, replayed: false })
   if (cell.current.number === 0) cell.current.number = nextCellNumber++
   if (cell.current.index !== index) {
-    if (cell.current.source === row.name) tally.sameSourceRebinds += 1
+    cell.current.sameSource = cell.current.source === row.name
+    if (cell.current.sameSource) tally.sameSourceRebinds += 1
+    cell.current.replayed = false
     cell.current.source = row.name
     cell.current.index = index
     cell.current.loaded = 0
@@ -118,6 +126,12 @@ function ListRow({ index, mixed, cache, lottie, tally }: { index: number; mixed:
     tally.badRows.add(index)
     setFlaggedIndex(index)
   }
+  // The first load or failure of a same-source binding shows that the `recyclingKey` change reloaded it.
+  const countReplay = () => {
+    if (index !== cell.current.index || !cell.current.sameSource || cell.current.replayed) return
+    cell.current.replayed = true
+    tally.sameSourceReplays += 1
+  }
   // Each closure keeps the index of its render. The wrapper must deliver every event to the
   // callbacks of the latest render, so `index` always equals the cell's current index.
   const onLoaded = () => {
@@ -127,11 +141,13 @@ function ListRow({ index, mixed, cache, lottie, tally }: { index: number; mixed:
     if (cell.current.loaded === 1) tally.loadLatencyMs.push(performance.now() - cell.current.bindStart)
     if (cell.current.loaded > 1) { tally.duplicateLoads += 1; flag() }
     if (row.kind === 'broken') { tally.wrongSourceEvents += 1; flag() }
+    countReplay()
   }
   const onFailure = () => {
     tally.failures += 1
     if (index !== cell.current.index) { tally.wrongIndexEvents += 1; flag() }
     if (row.kind !== 'broken') { tally.wrongSourceEvents += 1; flag() }
+    countReplay()
   }
   const onFinish = () => {
     // Every row loops, so no run ends; a rebind must not send a finish either (ADR 0015).
@@ -144,6 +160,7 @@ function ListRow({ index, mixed, cache, lottie, tally }: { index: number; mixed:
       {!lottie && <View layout={{ width: 64, height: 64 }} style={{ background: theme.fill, cornerRadius: 8 }} />}
       {lottie && <LottieView
         source={row.source}
+        recyclingKey={String(index)}
         autoPlay
         loop
         cacheComposition={cache}
@@ -173,7 +190,12 @@ function useDataSource() {
 
 function listRows(tally: Tally, hidden: { max: number; settled: number }, final: LottieDebugStats | undefined): ResultRow[] {
   return [
-    { name: 'Rows bound (same source, no reload)', value: `${tally.binds} (${tally.sameSourceRebinds})` },
+    { name: 'Rows bound', value: String(tally.binds) },
+    {
+      name: 'Same-source rebinds · replayed (target all)',
+      value: `${tally.sameSourceRebinds} · ${tally.sameSourceReplays}`,
+      verdict: verdict(tally.sameSourceReplays === tally.sameSourceRebinds),
+    },
     { name: 'Bind time avg / p95 / max', value: `${ms(average(tally.bindMs))} / ${ms(percentile(tally.bindMs, 0.95))} / ${ms(Math.max(0, ...tally.bindMs))}` },
     { name: 'Loaded / failed events', value: `${tally.loaded} / ${tally.failures}` },
     { name: 'Load latency p50 / p95', value: `${ms(percentile(tally.loadLatencyMs, 0.5))} / ${ms(percentile(tally.loadLatencyMs, 0.95))}` },
@@ -274,7 +296,7 @@ export function ListTest({ mode }: { mode: 'recycle' | 'cache' }) {
       <RunPanel
         test={test}
         description={mode === 'recycle'
-          ? 'Run scrolls 10 s at a fixed speed. Every row loops, so any finish, a second load for one binding, a load for the broken URL or a failure for a good source is a stale event.'
+          ? 'Run scrolls 10 s at a fixed speed. Rows pass recyclingKey, so a row with the same source as the cell\'s previous row reloads and plays again. Every row loops, so any finish, a second load for one binding, a load for the broken URL or a failure for a good source is a stale event.'
           : 'Run scrolls 10 s with JSON rows. Run once with the cache on and once off; both results stay below.'}
         running={running}
         result={mode === 'recycle' ? result : undefined}
