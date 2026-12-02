@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted. Amended after the code review: `recyclingKey` for list rows with the same source.
+Accepted. Amended after the code review: `recyclingKey` for list rows with the same source, and
+the rules for seeks, `reset()` and `resume()` with a stored or pending range.
 
 ## Context
 
@@ -81,7 +82,8 @@ function:
   requests no start of its own. With nothing pending, `autoPlay` requests its start as usual.
 - `pendingStart` runs, and is cleared, at the first moment both conditions are true: on window
   entry, or after a composition loads (end of `applyCompositionDependent()`).
-- `pause()`, `reset()` and a source change clear `pendingStart`.
+- `pause()`, `reset()`, a source change (also a `recyclingKey` change) and a seek with `autoPlay`
+  `false` clear `pendingStart`.
 - Window entry runs `pendingStart` and nothing else. There is no separate `autoPlay` check on
   window entry.
 
@@ -130,6 +132,28 @@ and does not depend on the library's completion for an interrupted run.
 - The stored `speed` prop never changes. `resume()` keeps the last range and its direction. A
   later `speed` or `duration` change keeps the direction of the run in flight.
 
+**Seeks, `reset()` and the stored range.** Both platforms follow these rules. iOS did most of this
+before the code review; Android is changed to match.
+
+- A `progress` change with `autoPlay` `false` is a seek. It ends a run in flight without
+  `onAnimationFinish` (also a run suspended by window exit, whose restore it cancels), clears
+  `pendingStart`, and parks at `progress`. It does this also when no composition is loaded yet;
+  the composition then loads at `progress`. With `autoPlay` `true` a `progress` change requests a
+  start instead (see `autoPlay` above).
+- `progress` and `reset()` address the whole composition, not the range of an earlier
+  `play(start, end)`. Progress 0 to 1 maps to the first to last frame of the composition, and
+  `reset()` goes to the first frame. On Android the min and max frames that a range run leaves on
+  the animator must not clamp them.
+- `play(start, end)` stores its range and direction, and only `resume()` uses them. A start without
+  a range (`play()` with no frames, an `autoPlay` start) and a source change clear the stored range.
+  A seek, `reset()` and `pause()` keep it. `resume()` with a stored range plays that range in its
+  direction, from the current frame when that frame is inside the range, else from `startFrame`.
+  lottie-ios `play(fromFrame:toFrame:)` already behaves this way.
+- `resume()` while an explicit start is pending keeps that start unchanged: a pending
+  `play(start, end)` keeps its range, its direction and its seek to `startFrame`. `resume()`
+  replaces only a pending `autoPlay` start. Before, iOS kept the range but dropped the seek to
+  `startFrame`, and Android replaced the pending range with a plain resume.
+
 **`resume()` with a run in flight** does nothing and sends no event, on both platforms. This also
 holds for a run suspended by window exit: the run continues on window entry, as before. The
 maintainer confirmed this rule.
@@ -139,8 +163,9 @@ maintainer confirmed this rule.
 - `false` when a non-looping run reaches its end.
 - `true` for the run in flight when `play()`, `pause()` or `reset()` interrupts it, before a new
   run starts.
-- Never for changes applied in `afterUpdate()` (source change or clear, an `autoPlay` restart,
-  `speed`, `duration` or `loop` changes) and never for window exit or entry.
+- Never for changes applied in `afterUpdate()` (source change or clear, a `recyclingKey` change,
+  a seek, an `autoPlay` restart, `speed`, `duration` or `loop` changes) and never for window exit
+  or entry.
 
 **Source change, including a rebind in a reused list cell.** In `afterUpdate()`:
 

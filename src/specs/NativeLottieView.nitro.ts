@@ -61,7 +61,7 @@ export * from '#nitro/NativeLottieView'
  *   start runs and `autoPlay` requests nothing. `pendingStart` runs
  *   and is cleared on window entry or after a composition loads, at the first moment both
  *   conditions are true. Window entry runs `pendingStart` and nothing else. `pause()`, `reset()`,
- *   a source change (also a `recyclingKey` change) clear it. lottie-ios 4.6.0
+ *   a source change (also a `recyclingKey` change) and a seek (below) clear it. lottie-ios 4.6.0
  *   does not queue `play()` until a window, so this deferral is ours on both platforms.
  * - Window exit pauses a run in flight at its frame, without `onAnimationFinish`; window entry
  *   continues it. This result is required. The expected mechanism is the library (iOS
@@ -70,12 +70,29 @@ export * from '#nitro/NativeLottieView'
  *   `play()`, `pause()` and `reset()` on it send `onAnimationFinish(true)` and cancel the library's
  *   restore. Track the run in flight yourself; the library does not call its completion for a
  *   suspended run.
+ * - Seek. A `progress` change while `autoPlay` is `false` ends a run in flight without
+ *   `onAnimationFinish` (also a run suspended by window exit, whose restore it cancels), clears
+ *   `pendingStart`, and parks at `progress`. It does this also when no composition is loaded yet;
+ *   the composition then loads at `progress`. With `autoPlay` `true`, a `progress` change requests
+ *   a start instead (see `autoPlay`).
+ * - Whole composition. `progress` and `reset()` address the whole composition, never the range of an
+ *   earlier `play(start, end)`: progress 0 to 1 maps to the composition's first to last frame, and
+ *   `reset()` goes to its first frame. A range left on the player (Android min and max frames) must
+ *   not clamp them.
+ * - Stored range. `play(start, end)` stores its range and direction. Only `resume()` uses it. A start
+ *   without a range (`play()` with no frames, an `autoPlay` start) and a source change clear it. A
+ *   seek, `reset()` and `pause()` keep it. `resume()` with a stored range plays that range in its
+ *   direction: from the current frame when that frame is inside the range, else from its
+ *   `startFrame`.
+ * - `resume()` with an explicit start pending keeps that start unchanged. A pending
+ *   `play(start, end)` keeps its range, its direction and its seek to `startFrame`. `resume()`
+ *   replaces only a pending `autoPlay` start.
  * - `effectiveSpeed` is `compositionDurationMs / duration` when `duration` is set, else `speed`.
  *   `speed`, `duration` and `loop` changes apply to a run in flight without ending it.
  * - `onAnimationFinish` is sent at most once per run: `false` when a non-looping run reaches its
  *   end; `true` for the run in flight when `play()`, `pause()` or `reset()` interrupts it, before a
  *   new run starts. Never for changes applied in `afterUpdate()` (a source or `recyclingKey`
- *   change, an `autoPlay` restart, `speed`, `duration` or `loop` changes) and never for
+ *   change, a seek, an `autoPlay` restart, `speed`, `duration` or `loop` changes) and never for
  *   window exit or entry.
  *
  * Composition cache (ADR 0015). With `cacheComposition`, cache parsed compositions in a bounded
@@ -125,10 +142,11 @@ export declare class NativeLottieView extends View {
   imageAssetsFolder: string | undefined
 
   /**
-   * Normalized progress from 0 to 1. Defaults to 0. The wrapper sends only finite values in [0, 1].
-   * A change seeks there. With `autoPlay`, a change also requests a start from there. "Change"
-   * compares this prop with its value at the previous `afterUpdate()`, never with the current frame;
-   * `reset()` and playback do not change it.
+   * Normalized progress of the whole composition, from 0 to 1. Defaults to 0. The wrapper sends only
+   * finite values in [0, 1]. A change seeks there: with `autoPlay` `false` it ends a run in flight
+   * silently and clears `pendingStart` (see "Seek"); with `autoPlay` it requests a start from there.
+   * "Change" compares this prop with its value at the previous `afterUpdate()`, never with the
+   * current frame; `reset()` and playback do not change it.
    */
   progress: number
   /** Playback speed multiplier. Defaults to 1. Ignored while `duration` is set. */
@@ -197,10 +215,18 @@ export declare class NativeLottieView extends View {
    * The stored `speed` never changes. Later `speed`/`duration` changes keep the run's direction.
    */
   play(startFrame?: number, endFrame?: number): void
-  /** Stops playback, seeks to the start and clears `pendingStart`. Emits `onAnimationFinish(true)` when a run was in flight. */
+  /**
+   * Stops playback, seeks to the first frame of the whole composition (not of a stored range) and
+   * clears `pendingStart`. Keeps the stored range for `resume()`. Emits `onAnimationFinish(true)`
+   * when a run was in flight.
+   */
   reset(): void
   /** Pauses at the current frame and clears `pendingStart`. Emits `onAnimationFinish(true)` when a run was in flight. */
   pause(): void
-  /** Continues from the current frame through the one start path, keeping the range and direction of a prior `play(start, end)`. */
+  /**
+   * Continues from the current frame through the one start path, with the stored range and direction
+   * of a prior `play(start, end)` (see "Stored range"). Does nothing while a run is in flight. Keeps a
+   * pending explicit start unchanged.
+   */
   resume(): void
 }
