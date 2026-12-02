@@ -36,7 +36,8 @@ export type TextFilterAndroid = {
 /**
  * The animation source:
  * - an animation object, e.g. `import animation from './animation.json'`
- * - `{ uri }`: a remote or file URL; a URI containing `.lottie` is loaded as dotLottie
+ * - `{ uri }`: a remote or file URL; a URI whose path ends in `.lottie` (ignoring case, the query
+ *   and the fragment) is loaded as dotLottie
  * - a string: the name of an animation bundled with the native app
  *   (iOS main bundle, Android `assets/`)
  */

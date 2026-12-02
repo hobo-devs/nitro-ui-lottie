@@ -48,8 +48,12 @@ Give the view an explicit size with `layout`. The view has no intrinsic size yet
 | ------------------------------ | --------------------------------------------------------------- |
 | animation object (JSON import) | the serialized JSON                                             |
 | `{ uri: 'https://…/a.json' }`  | a remote or file URL                                            |
-| `{ uri: 'https://…/a.lottie' }`| a dotLottie archive (any URI that contains `.lottie`)           |
+| `{ uri: 'https://…/a.lottie' }`| a dotLottie archive (a URI whose path ends in `.lottie`)        |
 | `'name'`                       | an animation bundled with the native app (iOS main bundle, Android `assets/`) |
+
+Only the path of the URI decides: the query, the fragment and the host name are ignored, and the
+test ignores case. So `https://assets5.lottiefiles.com/x.json` is JSON and
+`https://x/a.lottie?v=2` is dotLottie.
 
 The NitroUI bundler inlines `.json` imports as objects. It does not package other files, so
 importing a `.lottie` file or using a numeric asset (`require('./a.lottie')`) is not supported.
@@ -88,6 +92,9 @@ is parsed or fetched again and the cell is empty until it loads.
 - Breaking: `autoPlay` with `loop` and a `progress` seeks to `progress`, then loops the whole
   composition. v8 looped only from `progress` to the end. Use `play(startFrame, endFrame)` for a
   part of the animation.
+- Breaking: a `{ uri }` is loaded as dotLottie only when its path ends in `.lottie`. v7 and v8
+  tested whether the whole URI contains `.lottie`, which also matched host names such as
+  `assets5.lottiefiles.com` and query values.
 - `resume()` while a run is in flight (also one paused because the view left the window) does
   nothing and sends no event.
 

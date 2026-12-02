@@ -84,14 +84,26 @@ type NativeSource = Pick<NativeLottieProps, 'sourceName' | 'sourceJson' | 'sourc
 const serializedAnimations = new WeakMap<object, string>()
 
 /**
- * v7/v8 source parsing. A `{ uri }` containing `.lottie` is treated as dotLottie (a substring test,
- * kept from v7). Animation objects are serialized once per object, because this runs on the UI
- * thread, also while a list binds cells.
+ * Whether the URI's path ends in `.lottie`, ignoring case. Only the path counts: v7's substring test
+ * also matched host names such as `assets5.lottiefiles.com` and query values. String parsing, not
+ * `URL`, because scheme-less bundle paths such as `a.lottie` are not valid URLs.
+ */
+function isDotLottieURI(uri: string): boolean {
+  const end = uri.search(/[?#]/)
+  const withoutQuery = end === -1 ? uri : uri.slice(0, end)
+  const path = withoutQuery.replace(/^[a-z][a-z\d+.-]*:\/\/[^/]*/i, '')
+  return path.toLowerCase().endsWith('.lottie')
+}
+
+/**
+ * v7/v8 source parsing. A `{ uri }` whose path ends in `.lottie` is treated as dotLottie. Animation
+ * objects are serialized once per object, because this runs on the UI thread, also while a list
+ * binds cells.
  */
 function parseSource(source: LottieSource): NativeSource {
   if (typeof source === 'string') return { sourceName: source }
   if ('uri' in source) {
-    return source.uri.includes('.lottie') ? { sourceDotLottieURI: source.uri } : { sourceURL: source.uri }
+    return isDotLottieURI(source.uri) ? { sourceDotLottieURI: source.uri } : { sourceURL: source.uri }
   }
   let json = serializedAnimations.get(source)
   if (json === undefined) {
