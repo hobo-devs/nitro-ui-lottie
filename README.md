@@ -169,6 +169,22 @@ bun run example:ios --device <UDID>
 bun run example:android --device <adb-serial>
 ```
 
+## Releasing
+
+Releases follow the [conventional commits](https://www.conventionalcommits.org/) on `main`.
+[release-please](https://github.com/googleapis/release-please) keeps a release PR open with the
+next version and the `CHANGELOG.md` entry. While the version is below 1.0.0, `feat` bumps the
+minor and `fix` or `perf` bumps the patch.
+
+- Each push to `main` publishes `<version>-preview.<run>.g<sha7>` on the `preview` dist-tag.
+- Merging the release PR creates the `vX.Y.Z` tag and GitHub release, and publishes that version
+  on `latest`.
+- CI does not start on the release PR by itself. Close and reopen the PR to run it.
+- If a release publish fails, use "Re-run failed jobs" on that Publish run (not "Re-run all
+  jobs", which publishes a preview instead).
+
+See [ADR 0020](docs/adr/0020-release-please.md) for the details.
+
 ## License
 
 Apache-2.0, like lottie-react-native.
