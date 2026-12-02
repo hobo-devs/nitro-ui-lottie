@@ -42,6 +42,14 @@ export function Logo() {
 
 Give the view an explicit size with `layout`. The view has no intrinsic size yet.
 
+## Callbacks
+
+Callbacks run synchronously on the main thread when the event happens, also from inside a ref
+method. `play()`, `pause()` and `reset()` call `onAnimationFinish(true)` for the run they interrupt
+before they return. So a handler that calls `play()` when `isCancelled` is `true` recurses without
+end: `play()` interrupts the run, which calls the handler, which calls `play()` again. Start a new
+run only from `onAnimationFinish(false)`, or check a flag of your own first.
+
 ## Sources
 
 | `source`                       | Loaded as                                                       |
@@ -97,6 +105,11 @@ is parsed or fetched again and the cell is empty until it loads.
 - `LottieView` is a function component. The ref exposes `play`, `pause`, `resume` and `reset`.
 - `LottieView` is a named export as well as the default export.
 - New: `recyclingKey` resets a view that a native list reuses for another item (see Lists).
+- Breaking: `duration` is applied natively as `compositionDurationMs / duration`, with no
+  rounding, for every source kind. v7 and v8 computed `Math.round((op / fr * 1000) / duration)` in
+  JavaScript, which rounded the speed to an integer (a `duration` longer than twice the animation
+  froze it at speed 0), ignored `ip`, and did nothing for names, URLs and dotLottie. `duration`
+  has no effect until the composition is loaded.
 - Breaking: `autoPlay` with `loop` and a `progress` seeks to `progress`, then loops the whole
   composition. v8 looped only from `progress` to the end. Use `play(startFrame, endFrame)` for a
   part of the animation.
