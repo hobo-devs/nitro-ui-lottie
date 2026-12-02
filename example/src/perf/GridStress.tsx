@@ -4,6 +4,7 @@ import { ScrollView, ScrollViewContent, View } from 'nitro-ui-renderer'
 import { watermelon } from '../sources'
 import { Label, Screen, Segmented, Stepper, useTheme } from '../ui'
 import { Hud, logResult, recordFor, RunPanel, sweepValue, wait, type ResultRow, type RunResult } from './harness'
+import { useAutoRun } from './autoRun'
 
 const sweep = [1, 10, 25, 50, 100] as const
 
@@ -40,6 +41,8 @@ export function GridStress() {
     setResult(next)
     setRunning(false)
   }
+
+  useAutoRun('GridStress', { run: { run } })
 
   return (
     <Screen>

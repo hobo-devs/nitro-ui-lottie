@@ -4,6 +4,7 @@ import { Text as RendererText, View } from 'nitro-ui-renderer'
 import { logo } from '../sources'
 import { Screen, Segmented, useTheme } from '../ui'
 import { average, frameRows, Hud, ms, percentile, RunPanel, useRun } from './harness'
+import { useAutoRun } from './autoRun'
 
 const counts = [1, 10, 25] as const
 const RUN_MS = 10_000
@@ -57,6 +58,8 @@ export function PropStorm() {
       }
     },
   })
+
+  useAutoRun('PropStorm', { 1: { set: () => setCount(1), run }, 10: { set: () => setCount(10), run } })
 
   const size = count === 1 ? 220 : count === 10 ? 96 : 64
   return (

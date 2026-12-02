@@ -1,6 +1,8 @@
+import { useEffect } from 'react'
 import { useNavigation, type StackNavigationProp } from 'nitro-ui-navigation'
 import { ScrollView, ScrollViewContent, Text as RendererText, View } from 'nitro-ui-renderer'
 import { usePress, useTheme } from '../ui'
+import { runAutoPlan } from './autoRun'
 
 export type PerfRoutes = {
   PerfHome: undefined
@@ -41,6 +43,9 @@ function TestRow({ title, detail, onPress, last }: { title: string; detail: stri
 export function PerfHome() {
   const theme = useTheme()
   const navigation = useNavigation<StackNavigationProp<PerfRoutes>>()
+  useEffect(() => {
+    void runAutoPlan({ push: (route) => navigation.push(route), goBack: () => navigation.goBack() })
+  }, [navigation])
   return (
     <ScrollView layout={{ flex: 1 }} style={{ background: theme.background }}>
       <ScrollViewContent layout={{ padding: 16 }}>

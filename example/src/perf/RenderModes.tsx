@@ -5,6 +5,7 @@ import { View } from 'nitro-ui-renderer'
 import { logo } from '../sources'
 import { Screen, Segmented, useTheme } from '../ui'
 import { Hud, logResult, recordFor, RunPanel, sweepValue, wait, type ResultRow, type RunResult } from './harness'
+import { useAutoRun } from './autoRun'
 
 type Mode = 'AUTOMATIC' | 'HARDWARE' | 'SOFTWARE'
 const modes: readonly Mode[] = ['AUTOMATIC', 'HARDWARE', 'SOFTWARE']
@@ -36,6 +37,8 @@ export function RenderModes() {
     setResult(summary)
     setRunning(false)
   }
+
+  useAutoRun('RenderModes', { run: { run } })
 
   return (
     <Screen>

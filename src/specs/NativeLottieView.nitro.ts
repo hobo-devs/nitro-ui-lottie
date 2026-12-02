@@ -54,7 +54,10 @@ export * from '#nitro/NativeLottieView'
  * steps 1 to 3 and loads nothing.
  *
  * Playback (ADR 0015). "In a window" is `view.window != nil` on iOS (the container) and
- * `animationView.isAttachedToWindow` on Android.
+ * `animationView.isAttachedToWindow` on Android. On iOS no `UICollectionViewCell` ancestor may be
+ * hidden either: `UICollectionView` keeps the cells of its reuse pool in the window as hidden
+ * subviews, so hiding such a cell is a window exit and showing it a window entry. This includes
+ * the outer cell of a nested list (ADR 0017).
  * - One start path. `play()`, `resume()` and an `autoPlay` start all call one function. It starts
  *   now when the view is in a window and a composition is loaded. Otherwise it stores the start in
  *   one `pendingStart` slot. `play()` and `resume()` are explicit starts. `play()` replaces any
@@ -78,12 +81,12 @@ export * from '#nitro/NativeLottieView'
  *   continuation on entry. An accepted `autoPlay` start ends it without a finish (see `autoPlay`).
  *   Track the run in flight yourself; do not depend on the library's
  *   completion for a suspended run.
- * - Hidden screens. The view has no visibility check: only "in a window" counts. On Android a tab
- *   switch or stack push in `nitro-ui-navigation` keeps the view attached, so it is not a window
- *   exit: a run keeps its state, `play()`, `autoPlay` and `resume()` start at once, and `pause()`
- *   interrupts normally. On iOS
- *   `UITabBarController` and `UINavigationController` take the hidden view out of the window, so
- *   the window exit and entry rules apply (ADR 0015).
+ * - Hidden screens. The view has no visibility check: only "in a window" counts. On iOS that
+ *   includes the hidden list cell above, which is a reuse signal, not a visibility check. On
+ *   Android a tab switch or stack push in `nitro-ui-navigation` keeps the view attached, so it is
+ *   not a window exit: a run keeps its state, `play()`, `autoPlay` and `resume()` start at once,
+ *   and `pause()` interrupts normally. On iOS `UITabBarController` and `UINavigationController`
+ *   take the hidden view out of the window, so the window exit and entry rules apply (ADR 0015).
  * - Seek. A `progress` change while `autoPlay` is `false` ends a run in flight without
  *   `onAnimationFinish` (also a run suspended by window exit, which then does not continue), clears
  *   `pendingStart`, and parks at `progress`. It does this also when no composition is loaded yet;

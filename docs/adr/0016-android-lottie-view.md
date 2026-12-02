@@ -52,7 +52,9 @@ the view attached (checked with temporary attach and detach logs). Lottie pauses
 drawable through `onVisibilityAggregated(false)`, but `isAttachedToWindow` stays `true`, so for the
 start path the view is still in a window: a start runs at once and `pause()` interrupts it. A list
 row scrolled out of a native `List` is detached; the re-review checks used that. ADR 0015
-("Hidden screens") keeps this rule; on iOS a hidden screen is a window exit.
+("Hidden screens") keeps this rule; on iOS a hidden screen is a window exit. iOS gets the same
+result for list rows another way: UICollectionView only hides the cells of its reuse pool, so iOS
+treats a hidden cell as a window exit (ADR 0017).
 
 - `View.dispatchDetachedFromWindow()` calls `onVisibilityAggregated(false)` only when the view is
   shown at that moment. A view removed under a hidden ancestor keeps a visible drawable, and its

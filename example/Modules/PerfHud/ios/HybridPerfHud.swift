@@ -228,6 +228,9 @@ final class HybridPerfHud: HybridPerfHudSpec {
 
   var isAutoScrolling: Bool { PerfMonitor.shared.isAutoScrolling }
 
+  // A `-PerfAutoRun <plan>` launch argument is in the argument domain of the user defaults.
+  var autoRunPlan: String? { UserDefaults.standard.string(forKey: "PerfAutoRun") }
+
   func start() throws {
     started += 1
     PerfMonitor.shared.start()

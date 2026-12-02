@@ -5,6 +5,7 @@ import { Text as RendererText, View } from 'nitro-ui-renderer'
 import { watermelon } from '../sources'
 import { Screen, Segmented, useTheme } from '../ui'
 import { average, frameRows, Hud, logResult, lottieRows, mb, ms, nextFrame, RunPanel, verdict, wait, type RunResult } from './harness'
+import { useAutoRun } from './autoRun'
 
 const VIEWS = 50
 const cycleOptions = [10, 50, 100] as const
@@ -76,6 +77,8 @@ export function Churn() {
     setResult(next)
     setRunning(false)
   }
+
+  useAutoRun('Churn', { run: { run } })
 
   return (
     <Screen>

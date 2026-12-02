@@ -39,6 +39,13 @@ with the old code. UIKit does not document this order. `LottieAnimationViewBase.
 is `public`, not `open`, so we cannot override it, and on entry Lottie changes no public state
 that we could read (our run has no Lottie context then).
 
+**Cells in a list.** `UICollectionView` keeps the cells of its reuse pool as subviews of the
+collection view and hides them, so a row scrolled out of a `List` stays in the window and gets no
+`didMoveToWindow`. It hides and shows a cell through the cell's layer: KVO on the layer's `hidden`
+fired about 200 times in one list run, and KVO on `UIView.isHidden` never did (iPhone 12 Pro,
+iOS 27.2.1). The cell keeps the frame of the row it last showed, outside the list's bounds, so
+`isHidden` is the only signal.
+
 **Value providers.** `setValueProvider` and `removeValueProvider` return at once while no
 composition is loaded, before they change the view's `valueProviders`. That list survives
 `animation = nil`, and the next composition gets all of it. `removeValueProvider` matches the
@@ -92,6 +99,21 @@ end" below), then runs `pendingStart`. Checked on the simulator with both engine
 off-window at frame 108.1 continued at 108.1 after an off-window `speed` change, and at 135.1
 after an off-window change to `SOFTWARE`; a seek off-window ended the run, and entry did not
 continue it; after the app's return to the foreground, the off-window view stayed paused.
+
+**Hidden list cells.** The view also counts as out of the window while any `UICollectionViewCell`
+ancestor is hidden. The container keeps one `isAttached` flag: in a window, and no cell ancestor
+hidden. All cell ancestors count, not only the nearest: a row of a horizontal list inside a pooled
+row of a vertical list has a shown cell of its own, and kept playing when only the nearest cell
+was observed (iPhone 17 simulator: 3 views at rest, 0 with all cells). On each window entry the
+container walks up its superviews and observes each cell layer's `hidden` with KVO, replacing the
+previous observations; window exit drops them. A callback walks up again to read the cells.
+A change of `isAttached` runs the window exit or entry code above, and
+the start path uses `isAttached` in place of `view.window != nil`. A pooled cell therefore pauses
+its run and keeps a start pending; when UIKit shows the cell again, the run continues or the
+pending start runs. A rebind to a new item then clears the run as for any source change. The cost
+is one superview walk per window entry and per hide or show, with no work per frame. A move of
+an ancestor into another cell without a window change is not observed; NitroUI does not do that. Measured on the iPhone 12 Pro: 1 s after a scroll, 0 views played in 6 of 6 runs, against
+2, 1, 1, 1, 1 and 1 before (ADR 0019).
 
 The observer depends on UIKit calling siblings in subview order. Debug builds check it. The
 container adds a hidden recorder view first, before the `LottieAnimationView`, that sets a flag in
@@ -218,7 +240,8 @@ call `dispose()` yet (`detachDeletedInstance` has it commented out).
 - A remote source in a list is downloaded and parsed once per URL while it stays in the LRU
   cache. A changed file at the same URL is not seen until the entry is evicted.
 - A failed load is not retried until the source changes.
-- Phase 3 measured off-screen playback in a recycled list: about one cell beyond the visible
-  area stays in the window and plays (ADR 0015, ADR 0019).
+- A row scrolled out of a `List` pauses, although UICollectionView keeps its cell in the window
+  (ADR 0015, ADR 0019). The check depends on UIKit hiding pooled cells through the layer's `hidden`
+  property; if a later iOS removes them from the window instead, window exit covers it.
 - `textFiltersIOS` was checked in the simulator in phase 3. `imageAssetsFolder` is not checked
   yet: no example animation has image assets.

@@ -4,6 +4,7 @@ import { Text as RendererText, View } from 'nitro-ui-renderer'
 import { brokenURL, logo, remoteDotLottieURL, remoteJsonURL, watermelon } from '../sources'
 import { Screen, Segmented, Toggle, useTheme } from '../ui'
 import { frameRows, Hud, lottieRows, RunPanel, useRun, verdict, wait } from './harness'
+import { useAutoRun } from './autoRun'
 
 type Step = { name: string; source: LottieSource; broken: boolean }
 const steps: Step[] = [
@@ -101,6 +102,8 @@ export function SourceSwap() {
       }
     },
   })
+
+  useAutoRun('SourceSwap', { 50: { set: () => setIntervalMs(50), run }, 16: { set: () => setIntervalMs(16), run } })
 
   return (
     <Screen>

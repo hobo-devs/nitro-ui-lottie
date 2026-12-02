@@ -28,16 +28,24 @@ private final class MoveRecorderView: UIView {
 }
 #endif
 
-/// The renderer frames this view. It hosts the `LottieAnimationView` and reports window moves
-/// after Lottie has handled them.
+/// The renderer frames this view. It hosts the `LottieAnimationView` and reports when the view
+/// becomes attached or detached, after Lottie has handled a window move.
+///
+/// Attached: in a window, and no `UICollectionViewCell` ancestor is hidden. `UICollectionView`
+/// keeps the cells of its reuse pool as hidden subviews, so a cell scrolled out of a list stays in
+/// the window (ADR 0017). All cell ancestors count: a row of a horizontal list in a pooled cell of
+/// a vertical list has a shown cell of its own. On each window entry the container observes the
+/// `hidden` of these cells' layers with KVO, so nothing runs per frame.
 final class LottieContainerView: UIView {
   let animationView = LottieAnimationView(frame: .zero)
   private let windowObserver = WindowObserverView(frame: .zero)
   #if DEBUG
   private let moveRecorder = MoveRecorderView(frame: .zero)
   #endif
+  private var cellObservations: [NSKeyValueObservation] = []
+  private(set) var isAttached = false
 
-  var onMoveToWindow: ((_ inWindow: Bool) -> Void)?
+  var onAttachedChange: ((_ attached: Bool) -> Void)?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -56,8 +64,37 @@ final class LottieContainerView: UIView {
       #if DEBUG
       checkMoveOrder()
       #endif
-      onMoveToWindow?(inWindow)
+      observeCells(inWindow ? ancestorCells() : [])
+      updateAttached()
     }
+  }
+
+  private func ancestorCells() -> [UICollectionViewCell] {
+    var cells: [UICollectionViewCell] = []
+    var current = superview
+    while let view = current {
+      if let cell = view as? UICollectionViewCell { cells.append(cell) }
+      current = view.superview
+    }
+    return cells
+  }
+
+  /// New observations replace, and so remove, the previous ones. `UICollectionView` hides a pooled
+  /// cell through its layer, not `UIView.isHidden`'s setter, so only the layer's `hidden` sends a
+  /// change (checked on iOS 27.2.1).
+  private func observeCells(_ cells: [UICollectionViewCell]) {
+    cellObservations = cells.map { cell in
+      cell.layer.observe(\.isHidden) { [weak self] _, _ in
+        self?.updateAttached()
+      }
+    }
+  }
+
+  private func updateAttached() {
+    let attached = window != nil && !ancestorCells().contains { $0.isHidden }
+    guard attached != isAttached else { return }
+    isAttached = attached
+    onAttachedChange?(attached)
   }
 
   #if DEBUG
@@ -100,11 +137,11 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
 
   override init() throws {
     try super.init()
-    view.onMoveToWindow = { [weak self] inWindow in
-      if inWindow {
-        self?.didEnterWindow()
+    view.onAttachedChange = { [weak self] attached in
+      if attached {
+        self?.didAttach()
       } else {
-        self?.didExitWindow()
+        self?.didDetach()
       }
     }
     LottieDebugCounters.register(self)
@@ -121,7 +158,7 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     pendingStart = nil
     run = nil
     animationView.animation = nil
-    view.onMoveToWindow = nil
+    view.onAttachedChange = nil
     onAnimationFinish = nil
     onAnimationFailure = nil
     onAnimationLoaded = nil
@@ -599,11 +636,11 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     requestStart(.whole(fromProgress: progress >= 1 ? 0 : progress), explicit: false)
   }
 
-  /// The one start path. Starts now when the view is in a window and a composition is loaded,
+  /// The one start path. Starts now when the view is attached and a composition is loaded,
   /// otherwise keeps the start in the single `pendingStart` slot.
   private func requestStart(_ start: Start, explicit: Bool) {
     pendingStart = nil
-    if view.window != nil, animationView.animation != nil {
+    if view.isAttached, animationView.animation != nil {
       begin(start)
     } else {
       pendingStart = start
@@ -612,7 +649,7 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   }
 
   private func runPendingStartIfReady() {
-    guard let start = pendingStart, view.window != nil, animationView.animation != nil else { return }
+    guard let start = pendingStart, view.isAttached, animationView.animation != nil else { return }
     pendingStart = nil
     begin(start)
   }
@@ -622,15 +659,16 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   /// frame of that animation as 0 or the end frame and restarts there. The app's return to the
   /// foreground also restores a saved context while the view has no window, so the run plays
   /// off-screen. So window exit pauses the run, which drops Lottie's saved context, and window
-  /// entry continues it once, after Lottie's handler.
-  private func didExitWindow() {
+  /// entry continues it once, after Lottie's handler. A hidden list cell (detach in a window) is
+  /// handled the same way.
+  private func didDetach() {
     guard run?.suspended == false else { return }
     animationView.pause()
     run?.suspended = true
   }
 
   /// Runs after Lottie's handler, which has no context to restore.
-  private func didEnterWindow() {
+  private func didAttach() {
     if let run, run.suspended {
       self.run?.suspended = false
       play(run.start, runID: run.id, continuing: true)
