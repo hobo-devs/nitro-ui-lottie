@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="640" height="160" viewBox="0 0 640 160">
+  <title>nitro-ui-lottie: Lottie animations for NitroUI</title>
+  <defs>
+    <linearGradient id="card" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b2427"/>
+      <stop offset="1" stop-color="#0f3337"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#00d1c1" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#00d1c1" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Card -->
+  <rect width="640" height="160" rx="18" fill="url(#card)"/>
+  <g transform="translate(32 0)">
+  <circle cx="96" cy="80" r="92" fill="url(#glow)"/>
+
+  <!-- Lottie logo (lottie-logo.png, unmodified; source in README.md) -->
+  <image x="44" y="28" width="104" height="104" href="lottie-logo.png" xlink:href="lottie-logo.png"/>
+
+  <!-- Divider -->
+  <line x1="184" y1="44" x2="184" y2="116" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1"/>
+
+  <!-- Text -->
+  <text x="212" y="78" font-family="Avenir Next, Inter, Helvetica Neue, Arial, sans-serif" font-weight="700" font-size="38" fill="#ffffff" letter-spacing="-0.5">nitro-ui-lottie</text>
+  <text x="213" y="105" font-family="Avenir Next, Inter, Helvetica Neue, Arial, sans-serif" font-weight="500" font-size="17" fill="#7fe3d9">Lottie animations for NitroUI</text>
+  <text x="213" y="128" font-family="Menlo, SF Mono, Consolas, monospace" font-size="11" fill="#7fa3a5" letter-spacing="0.4">A port of lottie-react-native · iOS · Android</text>
+  </g>
+</svg>

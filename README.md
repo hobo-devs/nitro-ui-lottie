@@ -1,3 +1,13 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/hobo-devs/nitro-ui-lottie/main/docs/assets/banner.png" width="640" alt="nitro-ui-lottie: Lottie animations for NitroUI">
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/nitro-ui-lottie"><img src="https://img.shields.io/npm/v/nitro-ui-lottie" alt="npm version"></a>
+  <a href="https://github.com/hobo-devs/nitro-ui-lottie/actions/workflows/ci.yml"><img src="https://github.com/hobo-devs/nitro-ui-lottie/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="https://github.com/hobo-devs/nitro-ui-lottie/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/nitro-ui-lottie" alt="License: Apache-2.0"></a>
+</p>
+
 # nitro-ui-lottie
 
 Lottie animations for [NitroUI](https://nitro-ui.com), rendered by
