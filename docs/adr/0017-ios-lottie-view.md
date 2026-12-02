@@ -100,17 +100,19 @@ off-window at frame 108.1 continued at 108.1 after an off-window `speed` change,
 after an off-window change to `SOFTWARE`; a seek off-window ended the run, and entry did not
 continue it; after the app's return to the foreground, the off-window view stayed paused.
 
-**Hidden list cells.** The view also counts as out of the window while the nearest
-`UICollectionViewCell` ancestor is hidden. The container keeps one `isAttached` flag: in a window,
-and that cell (if any) not hidden. On each window entry it walks up its superviews to find the
-cell and, when the cell is a new one, observes the cell layer's `hidden` with KVO (the old
-observation is removed). A change of `isAttached` runs the window exit or entry code above, and
+**Hidden list cells.** The view also counts as out of the window while any `UICollectionViewCell`
+ancestor is hidden. The container keeps one `isAttached` flag: in a window, and no cell ancestor
+hidden. All cell ancestors count, not only the nearest: a row of a horizontal list inside a pooled
+row of a vertical list has a shown cell of its own, and kept playing when only the nearest cell
+was observed (iPhone 17 simulator: 3 views at rest, 0 with all cells). On each window entry the
+container walks up its superviews and observes each cell layer's `hidden` with KVO, replacing the
+previous observations; window exit drops them. A callback walks up again to read the cells.
+A change of `isAttached` runs the window exit or entry code above, and
 the start path uses `isAttached` in place of `view.window != nil`. A pooled cell therefore pauses
 its run and keeps a start pending; when UIKit shows the cell again, the run continues or the
 pending start runs. A rebind to a new item then clears the run as for any source change. The cost
-is one superview walk per window entry and one callback per hide or show, with no work per frame.
-A move of an ancestor into another cell without a window change is not seen; NitroUI does not do
-that. Measured on the iPhone 12 Pro: 1 s after a scroll, 0 views played in 6 of 6 runs, against
+is one superview walk per window entry and per hide or show, with no work per frame. A move of
+an ancestor into another cell without a window change is not observed; NitroUI does not do that. Measured on the iPhone 12 Pro: 1 s after a scroll, 0 views played in 6 of 6 runs, against
 2, 1, 1, 1, 1 and 1 before (ADR 0019).
 
 The observer depends on UIKit calling siblings in subview order. Debug builds check it. The

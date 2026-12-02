@@ -31,18 +31,18 @@ private final class MoveRecorderView: UIView {
 /// The renderer frames this view. It hosts the `LottieAnimationView` and reports when the view
 /// becomes attached or detached, after Lottie has handled a window move.
 ///
-/// Attached: in a window, and the nearest `UICollectionViewCell` ancestor (if any) is not hidden.
-/// `UICollectionView` keeps the cells of its reuse pool as hidden subviews, so a cell scrolled out
-/// of a list stays in the window (ADR 0017). The cell is looked up on each window entry and its
-/// layer's `hidden` is observed with KVO, so nothing runs per frame.
+/// Attached: in a window, and no `UICollectionViewCell` ancestor is hidden. `UICollectionView`
+/// keeps the cells of its reuse pool as hidden subviews, so a cell scrolled out of a list stays in
+/// the window (ADR 0017). All cell ancestors count: a row of a horizontal list in a pooled cell of
+/// a vertical list has a shown cell of its own. On each window entry the container observes the
+/// `hidden` of these cells' layers with KVO, so nothing runs per frame.
 final class LottieContainerView: UIView {
   let animationView = LottieAnimationView(frame: .zero)
   private let windowObserver = WindowObserverView(frame: .zero)
   #if DEBUG
   private let moveRecorder = MoveRecorderView(frame: .zero)
   #endif
-  private weak var hostCell: UICollectionViewCell?
-  private var hostCellObservation: NSKeyValueObservation?
+  private var cellObservations: [NSKeyValueObservation] = []
   private(set) var isAttached = false
 
   var onAttachedChange: ((_ attached: Bool) -> Void)?
@@ -64,35 +64,34 @@ final class LottieContainerView: UIView {
       #if DEBUG
       checkMoveOrder()
       #endif
-      if inWindow {
-        observeHostCell(nearestCell())
-      }
+      observeCells(inWindow ? ancestorCells() : [])
       updateAttached()
     }
   }
 
-  private func nearestCell() -> UICollectionViewCell? {
+  private func ancestorCells() -> [UICollectionViewCell] {
+    var cells: [UICollectionViewCell] = []
     var current = superview
     while let view = current {
-      if let cell = view as? UICollectionViewCell { return cell }
+      if let cell = view as? UICollectionViewCell { cells.append(cell) }
       current = view.superview
     }
-    return nil
+    return cells
   }
 
-  /// A new observation replaces, and so removes, the one on the previous cell. `UICollectionView`
-  /// hides a pooled cell through its layer, not `UIView.isHidden`'s setter, so only the layer's
-  /// `hidden` sends a change (checked on iOS 27.2.1).
-  private func observeHostCell(_ cell: UICollectionViewCell?) {
-    guard cell !== hostCell else { return }
-    hostCellObservation = cell?.layer.observe(\.isHidden) { [weak self] _, _ in
-      self?.updateAttached()
+  /// New observations replace, and so remove, the previous ones. `UICollectionView` hides a pooled
+  /// cell through its layer, not `UIView.isHidden`'s setter, so only the layer's `hidden` sends a
+  /// change (checked on iOS 27.2.1).
+  private func observeCells(_ cells: [UICollectionViewCell]) {
+    cellObservations = cells.map { cell in
+      cell.layer.observe(\.isHidden) { [weak self] _, _ in
+        self?.updateAttached()
+      }
     }
-    hostCell = cell
   }
 
   private func updateAttached() {
-    let attached = window != nil && hostCell?.isHidden != true
+    let attached = window != nil && !ancestorCells().contains { $0.isHidden }
     guard attached != isAttached else { return }
     isAttached = attached
     onAttachedChange?(attached)

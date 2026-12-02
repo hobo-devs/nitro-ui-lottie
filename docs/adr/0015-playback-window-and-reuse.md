@@ -93,9 +93,8 @@ function:
   starts nothing else. There is no separate `autoPlay` check on window entry.
 
 "In a window" is `view.window != nil` on iOS (the container) and
-`animationView.isAttachedToWindow` on Android. On iOS the nearest `UICollectionViewCell` ancestor,
-if any, must also not be hidden; hiding it is a window exit and showing it a window entry
-(ADR 0017).
+`animationView.isAttachedToWindow` on Android. On iOS no `UICollectionViewCell` ancestor may be
+hidden either; hiding one is a window exit and showing it a window entry (ADR 0017).
 
 **`autoPlay`** requests a start from `progress` (from 0 when `progress >= 1`) only when:
 
@@ -145,8 +144,8 @@ not depend on the library's completion for a suspended or interrupted run.
 
 **Hidden screens.** A screen that `nitro-ui-navigation` hides (a tab switch or a stack push) gets
 no special handling. Only "in a window" counts; the view has no visibility check. The iOS hidden
-list cell (see "One start path") is part of "in a window": it looks only at the nearest
-`UICollectionViewCell`, which UIKit hides when it puts the cell in its reuse pool. There
+list cell (see "One start path") is part of "in a window": it looks only at
+`UICollectionViewCell` ancestors, which UIKit hides when it puts a cell in its reuse pool. There
 is no reliable cross-platform signal for "hidden by navigation", and a visibility check would add
 a second start-deferral path on both platforms for a small gain. What happens depends on what
 each platform's navigation does with the hidden view:
