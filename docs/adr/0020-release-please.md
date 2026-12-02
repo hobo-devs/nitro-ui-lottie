@@ -33,9 +33,14 @@ Release-please runs in manifest mode inside `.github/workflows/publish.yml`.
   bumps the patch. Commits that change only `example/`, `docs/` or `.github/` are left out of the
   changelog (`exclude-paths`).
 - Manifest: `.release-please-manifest.json` starts at `0.0.1`, the version that npm has on
-  `latest`. There is no tag and no `bootstrap-sha`, so release-please reads the whole history.
-  It contains `feat` commits, so the first release is `0.1.0`. No `release-as` is set, so no
-  cleanup commit is needed after the first release.
+  `latest`. The history after it contains `feat` commits, so the first release is `0.1.0`. No
+  `release-as` is set, so no cleanup commit is needed after the first release.
+- Tag `v0.0.1`: an annotated tag on `bfd302e`, the first commit of this repository. That commit
+  adds only the publish workflow. npm received `0.0.1` by hand before it, so the tag marks the
+  start of the history at `0.0.1`. Without this tag, the compare link in the first changelog
+  (`compare/v0.0.1...v0.1.0`) gives a 404. Release-please now uses the tag as the last release.
+  This removes only `bfd302e` from the commits it reads, and that commit is a `ci:` commit that
+  changes only `.github/`, so the changelog does not change. Do not delete the tag.
 - First changelog: everything since `0.0.1`, which npm received by hand before the first commit
   of this repository. A dry run (release-please 17.6.0, `--dry-run`) gave 12 features, 27 fixes
   and 2 performance entries. They are fixes to code that was never on `latest`, so the list is
