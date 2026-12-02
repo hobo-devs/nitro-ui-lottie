@@ -26,12 +26,22 @@ own `react`, and a later example install did not relink it. The bundle then held
   and the `files` allowlist all leave it out.
 - `react`, `nitro-ui-renderer` and `nitro-core` are `peerDependencies`. The app supplies them.
   The same exact versions are also in `devDependencies`, for local work and CI.
-  - `react`: `^19`.
+  - `react`: `19.3.0`, exact. `nitro-ui-renderer` 0.2.0 has `react` `19.3.0` as an exact
+    `dependency`, not a peer. With any other version in the app, the package manager gives the
+    renderer its own nested `react`, and the app gets two copies. `^19` allowed 19.0 to 19.2, and
+    `~19.3.0` would still allow 19.3.1.
   - `nitro-ui-renderer`: `^0.2.0`. On 0.x, a caret allows only patch releases (`<0.3.0`).
-  - `nitro-core`: the exact version that `nitro-ui-cli` 0.2.0 pins
-    (`1.0.0-alpha.nightly.137.gd4793c40b8b8`). `nitro-ui prepare` stops when a native module
-    resolves a `nitro-core` version that is not equal to the SDK's version, so a range gives no
-    value. `nitro-ui-renderer`, `nitro-ui-glass` and `nitro-ui-navigation` pin this same version.
+  - `nitro-core`: exact, `1.0.0-alpha.nightly.137.gd4793c40b8b8`. The published tarball holds the
+    Nitrogen bindings that the `nitrogen` of that nightly generated (ADR 0010), and the
+    hand-written Swift and Kotlin compile against the generated spec classes and the native API
+    of that `nitro-core` (`Callback`, `callSync`, `callOnUI`). Nightlies give no API or ABI
+    promise between builds, so we declare only the version that we built and tested.
+    `nitro-ui prepare` generates the bindings again with the SDK's own `nitrogen` (when its marker
+    in `.nitro/codegen` is missing or out of date), but it does not change the hand-written code.
+  - `nitro-ui prepare` does not check a fixed version. It stops when a native module resolves a
+    `nitro-core` version that is not equal to the version that the installed `nitro-ui-cli`
+    resolves (`generateModules` in `nativeModules.ts`). `nitro-ui-cli`, `nitro-ui-renderer`,
+    `nitro-ui-glass` and `nitro-ui-navigation` 0.2.0 all depend on this same nightly, exactly.
 
 ## Consequences
 
@@ -39,10 +49,17 @@ own `react`, and a later example install did not relink it. The bundle then held
   app on other versions then got a second copy of each: `nitro-ui prepare` failed on the
   `nitro-core` mismatch, `registerView` wrote to the registry of a second renderer, and two
   copies of React broke hooks.
-- Each NitroUI SDK update that changes the `nitro-core` nightly needs a new release of this
-  package with the new pin. The alternative is a looser range (for example
-  `>=1.0.0-alpha.nightly.137 <2.0.0`) that leaves the check to `nitro-ui prepare`. We did not
-  take it, because the package manager would then accept versions that the CLI rejects.
+- Each NitroUI SDK update that changes the `nitro-core` nightly or the `react` version needs a
+  new release of this package with the new pins. This also holds for a `nitro-ui-renderer` 0.2.x
+  patch: `^0.2.0` accepts it, but when it moves to a new nightly or a new `react`, our exact peers
+  no longer match it. The alternative is a looser `nitro-core` range (for example
+  `>=1.0.0-alpha.nightly.137 <2.0.0`) that leaves the check to `nitro-ui prepare`. That check
+  compares with the installed SDK, so it would pass for any nightly that the SDK uses. We did not
+  take it, because the package would then build against a nightly that we never built or tested.
+- Package managers that do not install peers by themselves (pnpm with
+  `auto-install-peers=false`, Yarn Berry) need the app to add `nitro-core` at the exact version.
+  Apps usually depend on `react` and `nitro-ui-renderer` directly already. The README says this
+  in its install section.
 - One `bun install` makes one store. The package and the app share one copy of `react` and
   `nitro-ui-renderer`.
 - Edits in `src/`, `ios/` and `android/` show up in the example without a reinstall.
