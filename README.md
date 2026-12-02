@@ -95,6 +95,9 @@ is parsed or fetched again and the cell is empty until it loads.
 - Breaking: a `{ uri }` is loaded as dotLottie only when its path ends in `.lottie`. v7 and v8
   tested whether the whole URI contains `.lottie`, which also matched host names such as
   `assets5.lottiefiles.com` and query values.
+- `progress` is clamped to 0 to 1, and `NaN` and infinite values become 0. A `NaN` never equals
+  itself, so passed through it would look like a new `progress` on every render and restart
+  `autoPlay` each time.
 - `resume()` while a run is in flight (also one paused because the view left the window) does
   nothing and sends no event.
 

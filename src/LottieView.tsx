@@ -255,7 +255,7 @@ export function LottieView({
       resizeMode={resizeMode}
       renderMode={renderMode}
       imageAssetsFolder={imageAssetsFolder}
-      progress={progress}
+      progress={Number.isFinite(progress) ? Math.min(Math.max(progress, 0), 1) : 0}
       speed={speed}
       duration={duration !== undefined && Number.isFinite(duration) && duration > 0 ? duration : undefined}
       loop={loop}

@@ -65,7 +65,8 @@ export interface LottieViewProps extends Omit<SharedViewProps, 'children'> {
 
   /**
    * A number between 0 and 1 representing the normalized progress of the animation.
-   * Updating it moves the animation to that progress. Defaults to 0.
+   * Updating it moves the animation to that progress. Defaults to 0. Values outside 0 to 1 are
+   * clamped, and `NaN` and infinite values are treated as 0.
    */
   progress?: number
 
