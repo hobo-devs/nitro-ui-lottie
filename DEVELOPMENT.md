@@ -13,7 +13,8 @@ reinstall.
 ```sh
 bun install                 # installs the package and the example, then runs nitro-ui prepare
 bun run specs               # regenerates nitrogen/generated after a spec change
-bun run typecheck
+bun run typecheck           # also typechecks the unit tests in test/
+bun run test                # unit tests for the JavaScript wrapper (bun test)
 bun run example:prepare     # links native modules into the example after native changes
 bun run example:ios --device <UDID>
 bun run example:android --device <adb-serial>

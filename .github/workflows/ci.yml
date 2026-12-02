@@ -1,6 +1,6 @@
 name: CI
 
-# Fast checks for pull requests and main: codegen, types, package contents and workflow lint.
+# Fast checks for pull requests and main: codegen, types, unit tests, package contents and workflow lint.
 # You can also start it by hand (workflow_dispatch), for example when an outage drops a run.
 
 on:
@@ -50,6 +50,9 @@ jobs:
 
       - name: Typecheck package
         run: bun run typecheck
+
+      - name: Unit tests
+        run: bun run test
 
       - name: Typecheck example
         run: bun run --cwd example typecheck
