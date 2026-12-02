@@ -42,6 +42,9 @@ own `react`, and a later example install did not relink it. The bundle then held
     `nitro-core` version that is not equal to the version that the installed `nitro-ui-cli`
     resolves (`generateModules` in `nativeModules.ts`). `nitro-ui-cli`, `nitro-ui-renderer`,
     `nitro-ui-glass` and `nitro-ui-navigation` 0.2.0 all depend on this same nightly, exactly.
+  - NitroUI 0.2.1 keeps `react` `19.3.0` and the same `nitro-core` nightly in all of these
+    packages, so the peer pins do not change. The example and the root `devDependencies` use
+    0.2.1, and the `^0.2.0` peer range accepts it.
 
 ## Consequences
 
