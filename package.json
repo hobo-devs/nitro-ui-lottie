@@ -24,7 +24,8 @@
   },
   "scripts": {
     "specs": "bun run --bun nitrogen",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test",
+    "test": "bun test test/",
     "example:prepare": "bun run --cwd example nitro-ui prepare",
     "example:ios": "bun run --cwd example ios",
     "example:android": "bun run --cwd example android"
@@ -35,6 +36,7 @@
     "react": "19.3.0"
   },
   "devDependencies": {
+    "@types/bun": "1.4.5",
     "@types/react": "19.3.0",
     "nitro-core": "1.0.0-alpha.nightly.137.gd4793c40b8b8",
     "nitro-ui-cli": "0.2.1",
