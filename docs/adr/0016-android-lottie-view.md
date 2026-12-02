@@ -69,7 +69,15 @@ find it `false`. The view listens only to `onAnimationEnd` and emits `false` whe
 because a finished task (a cache hit) calls the listener inside `addListener`. A source change and
 `dispose()` remove our listeners from the task: `LottieCompositionFactory` shares in-flight tasks
 by key between views. Every task gets our failure listener, so lottie's default listener (which
-throws for a parse error) is never used. We do not use `LottieAnimationView.setAnimation*`.
+throws for a parse error) is never used.
+
+`LottieTask.addListener()` and `addFailureListener()` call the listener at once when the task
+already has a result, and then add it. A task that finished on its executor just before
+`addListener()` has also posted its notification to the main thread, so that notification calls
+the same listener a second time. Phase 3's source swap test saw this on the emulator as a second
+`onAnimationLoaded` for one source (twice in about 3,000 swaps). So a listener acts only while its
+task is the current `loadTask` (the first call clears it), and a listener that ran inside
+`add*Listener()` is removed again. We do not use `LottieAnimationView.setAnimation*`.
 
 Locations for `sourceURL` and `sourceDotLottieURI`:
 
