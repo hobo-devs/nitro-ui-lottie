@@ -29,6 +29,14 @@ Two traps:
 **Animator events.** `LottieValueAnimator.cancel()` sends cancel and then end. `playAnimation()`
 with animations turned off in system settings ends at once with an end event.
 
+**Frames and ranges.** `LottieValueAnimator.setFrame()` (behind the `progress` setter) moves the
+frame and does not stop a running animator. It clamps the frame to the animator's min and max
+frames, and `cancelAnimation()` and `pauseAnimation()` keep them, so the range of a
+`play(start, end)` run clamps every later seek. A new min and max frame also truncates the current
+frame to an integer. `LottieValueAnimator.clearComposition()` resets min and max, so the next
+`setComposition()` takes the whole composition. `resumeAnimation()` at the end of the range in its
+direction starts again from the other end.
+
 **Color filters.** lottie-android never resolves a key path with two globstars in a row, so v7's
 `"$keypath.**"` gives `**.**` for the keypath `**`, which matches nothing. In 6.7.1, removing a
 `COLOR_FILTER` callback (`clearValueCallback`) sets the content's filter animation to `null`, and
@@ -59,10 +67,28 @@ ended 19.9 s after its start, with no `onAnimationFinish` while away.
   drawable records the start and runs it from `setVisible(true)` a moment later in the same
   dispatch.
 
-**Run tracking.** One `runInFlight` flag is the finish latch. `play()`, `pause()`, `reset()` and a
-source change clear it before they call into Lottie, so the cancel and end events of our own calls
-find it `false`. The view listens only to `onAnimationEnd` and emits `false` when `runInFlight` is
+**Run tracking.** One `runInFlight` flag is the finish latch. `play()`, `pause()`, `reset()`, a seek
+and a source change clear it before they call into Lottie, so the cancel and end events of our own
+calls find it `false`. The view listens only to `onAnimationEnd` and emits `false` when `runInFlight` is
 `true`. An `autoPlay` restart and `resume()` keep the run in flight and emit nothing.
+
+**Seeks, ranges and `resume()`** (spec "Seek", "Whole composition" and "Stored range").
+
+- A seek (a `progress` change with `autoPlay` off) clears `runInFlight` and `pendingStart`, then
+  calls `pauseAnimation()`, which stops the animator and cancels the restore of a run suspended
+  by window exit. Without a composition it only clears; the load seeks to `progress`.
+- Seeks, `reset()`, `play()` without frames, `autoPlay` starts and `resume()` without a stored
+  range call `setMinAndMaxProgress(0f, 1f)` first, so a range left on the animator never clamps
+  them. Both calls happen only with a composition: without one, `LottieDrawable` queues them and
+  runs them on the next composition.
+- `play(start, end)` stores its range at the call. `play()` without frames, an `autoPlay` start
+  that is not dropped for a pending explicit start, and a source change clear it (as iOS).
+- `resume()` with a stored range reads the frame first, sets the range and the speed sign, then
+  calls `resumeAnimation()` (after it restores the exact frame) when the frame was inside the
+  range and not at its end, else `playAnimation()`, which starts at `startFrame`. So `resume()`
+  after a finished range run plays the range again.
+- `resume()` and an `autoPlay` start replace only a pending `autoPlay` start. A pending `play()`
+  keeps its range and its seek to `startFrame`.
 
 **Loading.** Each load creates a `LottieTask` and adds a success and a failure listener that check
 `loadGeneration`. The task, listeners and generation are stored before the listeners are added,
@@ -84,15 +110,22 @@ Locations for `sourceURL` and `sourceDotLottieURI`:
 | Location | Loader | Cache key |
 | --- | --- | --- |
 | `http`, `https` | `fromUrl(context, url, key)`; `.lottie` URLs and zip content types load as archives | the URL |
-| `file://` or an absolute path | `fromZipStream` (dotLottie) or `fromJsonInputStream` (JSON) on a `FileInputStream`; both close the stream, also on a cache hit | the URL |
+| `file://` or an absolute path | `fromZipStream` (dotLottie) or `fromJsonInputStream` (JSON) on a stream that opens the file at its first read; both close the stream, also on a cache hit, which then opens nothing | the URL |
 | a relative path (no scheme) | `fromAsset`, which detects zip archives ("bundle-relative" on Android is `assets/`) | the resolved asset name |
 | any other scheme | `onAnimationFailure("Unsupported URL scheme ...")` | none |
 
 v7 looked up a dotLottie name in `res/raw`. NitroUI apps have no React Native asset pipeline, so
-that lookup is gone. Opening a local file happens on the main thread; parsing does not.
+that lookup is gone. Neither opening a local file nor parsing happens on the main thread. We do
+not check `LottieCompositionCache` ourselves: it is `@RestrictTo(LIBRARY)`.
+
+`dispose()` cancels the animation and then clears the composition, so a disposed view that stays
+referenced for a while does not hold the composition.
 
 **Props.** Setters only store. The four source setters set a dirty flag, so an unchanged JSON
-source costs no string compare per commit. Scale type, render mode, layer type and the merge-paths
+source costs no string compare per commit. A dirty flag or a `recyclingKey` change (compared with
+the key at the previous `afterUpdate()`) leads to a compare of the selected source with the
+applied one. The view reloads when the key changed or the selected source changed, so a change of
+a source prop that the precedence does not select loads nothing. Scale type, render mode, layer type and the merge-paths
 flag are set only when they change. `resizeMode: 'center'` maps to `ScaleType.CENTER` (no scaling),
 like lottie-ios `.center` and the NitroUI `Image`; v7 Android used `CENTER_INSIDE`.
 
