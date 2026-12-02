@@ -441,10 +441,18 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
         b: Double((rgba >> 8) & 0xFF) / 255,
         a: Double(rgba & 0xFF) / 255
       )
-      let keypath = AnimationKeypath(keypath: "\(filter.keypath).**.Color")
+      let keypath = Self.colorKeypath(filter.keypath)
       animationView.setValueProvider(ColorValueProvider(color), keypath: keypath)
       installedColorKeypaths.append(keypath)
     }
+  }
+
+  /// The `Color` properties under a filter keypath. The main-thread engine matches no keypath with
+  /// two `**` in a row, so `**` and a keypath that ends in `.**` get no second one.
+  private static func colorKeypath(_ keypath: String) -> AnimationKeypath {
+    if keypath.isEmpty { return AnimationKeypath(keypath: "**.Color") }
+    if keypath == "**" || keypath.hasSuffix(".**") { return AnimationKeypath(keypath: "\(keypath).Color") }
+    return AnimationKeypath(keypath: "\(keypath).**.Color")
   }
 
   // MARK: Playback
