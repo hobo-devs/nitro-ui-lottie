@@ -18,15 +18,7 @@ bun run nitro-ui prepare
 The NitroUI CLI finds the module through the app's dependencies. Rebuild the native app after
 installing.
 
-`react` (`19.3.0`), `nitro-ui-renderer` (`^0.2.0`) and `nitro-core`
-(`1.0.0-alpha.nightly.137.gd4793c40b8b8`) are peer dependencies, at the versions that NitroUI 0.2.0
-and 0.2.1 use. bun, npm and pnpm (by default) install them for you. With a package manager that
-does not install peers (pnpm with `auto-install-peers=false`, Yarn Berry), add `nitro-core` to the
-app yourself, at that exact version:
-
-```sh
-pnpm add nitro-core@1.0.0-alpha.nightly.137.gd4793c40b8b8
-```
+Requires a NitroUI 0.2 app (`nitro-ui-renderer` 0.2.x, React 19.3).
 
 ## Usage
 
