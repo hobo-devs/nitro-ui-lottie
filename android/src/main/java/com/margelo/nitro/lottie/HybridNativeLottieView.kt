@@ -359,22 +359,32 @@ private constructor(
         emitFailure("Could not load ${describe(source)}: ${error.message ?: error}")
         return
       }
+    // A result counts only while its task is the current load. LottieTask.addListener() calls a
+    // listener at once when the task already has a result, then adds it to the task. A task that
+    // finished on its executor just before addListener() has also posted a notification to the
+    // main thread, which then calls the same listener a second time. The `loadTask === task` check
+    // drops that second call: the first one cleared `loadTask`.
     val success = LottieListener<LottieComposition> { composition ->
-      if (generation == loadGeneration) onCompositionLoaded(composition)
+      if (generation == loadGeneration && loadTask === task) onCompositionLoaded(composition)
     }
     val failure = LottieListener<Throwable> { error ->
-      if (generation == loadGeneration) {
+      if (generation == loadGeneration && loadTask === task) {
         cancelLoad()
         emitFailure("Could not load ${describe(source)}: ${error.message ?: error}")
       }
     }
-    // Store first: on a cache hit, addListener calls the listener before it returns.
+    // Store first: on a finished task, addListener calls the listener before it returns.
     loadTask = task
     loadSuccess = success
     loadFailure = failure
     task.addListener(success)
-    // A cache hit already ran onCompositionLoaded(), which cleared loadTask.
     if (loadTask === task) task.addFailureListener(failure)
+    // A finished task called a listener inside add*Listener(), which cleared loadTask, and then
+    // added it. Remove both, so the task holds no listener of this view.
+    if (loadTask !== task) {
+      task.removeListener(success)
+      task.removeFailureListener(failure)
+    }
   }
 
   private fun createTask(source: Source): LottieTask<LottieComposition> {
