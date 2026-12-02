@@ -91,6 +91,15 @@ removed entry gets a callback whose value is `null`, which makes `draw()` call
 **Text filters.** An empty array sets no `TextDelegate`, because any delegate switches text from
 glyphs to font rendering.
 
+**Fonts.** Font rendering asks the `FontAssetManager` for a typeface. Without a delegate it calls
+`Typeface.createFromAsset("fonts/<family>.ttf")`, which throws from `draw()` when the app has no
+such file, and the app crashes (seen on the emulator with `textFiltersAndroid` and
+`DynamicText.json`, whose font is `Roboto`). v7 and v8 set a `FontAssetDelegate` backed by React
+Native's font manager. The view sets its own `FontAssetDelegate` (`AssetOrSystemFonts`): an app
+font from `assets/fonts/` (font name, then family; `.ttf`, then `.otf`), else the system font for
+the family with the weight of the style name (`Black` is 900, as in v8). Results are cached per
+name, family and style.
+
 ## Consequences
 
 - Off-window cells do not animate, and a reused cell never restores the previous item's run.
