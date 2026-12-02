@@ -76,6 +76,8 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   var sourceJson: String?
   var sourceURL: String?
   var sourceDotLottieURI: String?
+  // Stored only. A change must reload like a source change (spec "Sources and list reuse").
+  var recyclingKey: String?
   var resizeMode: LottieResizeMode = .contain
   var renderMode: LottieRenderMode = .automatic
   var imageAssetsFolder: String?

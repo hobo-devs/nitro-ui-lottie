@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. Amended after the code review: `recyclingKey` for list rows with the same source.
 
 ## Context
 
@@ -40,6 +40,11 @@ prepare-for-reuse signal: `NativeListCell` (iOS) has no `prepareForReuse` overri
 Android adapter only binds. The only signals are window exit and entry and `afterUpdate()`.
 Android RecyclerView detaches recycled views from the window. We have not checked whether
 UICollectionView removes cells in its reuse pool from the window or only hides them.
+
+A rebind to an item with the same `source`, `progress` and `autoPlay` changes no prop, so
+`afterUpdate()` sees nothing. With `autoPlay` and `loop={false}`, row B shows row A's last frame
+and never plays. With `loop`, row B continues row A's run, and row A's finish event goes to row B's
+callbacks. Native code cannot detect this case by itself.
 
 **Reversed ranges.** lottie-ios plays `play(fromFrame:toFrame:)` with `fromFrame > toFrame`
 backwards. lottie-android 6.7.1 throws `IllegalArgumentException` from
@@ -146,6 +151,19 @@ maintainer confirmed this rule.
    cache hit the new composition is set in the same `afterUpdate()`.
 4. Drop a stale asynchronous result (ADR 0014).
 
+**`recyclingKey`.** An optional public prop, the same idea as expo-image's `recyclingKey`. The app
+passes an item id in list rows. The wrapper sends it to the native prop
+`recyclingKey: string | undefined`. A source change is a change of the selected source, a change
+of `recyclingKey`, or both; both in one commit are one source change. "Change" compares with the
+value at the previous `afterUpdate()`, and `undefined` is a value. A `recyclingKey` change with the
+same source runs steps 1 to 4 and loads the same source again: a cache hit applies synchronously,
+`onAnimationLoaded` fires for the new item, and `autoPlay` requests a start as for any newly
+loaded composition. Without a cache hit (`cacheComposition` `false`, an evicted entry, a URL not
+cached yet) it parses or fetches again, and the cell is empty until it loads. With no source, a key
+change does steps 1 to 3 and loads nothing. We chose an explicit key over a native reuse signal
+because the renderer has none (see Context), and over a remount (a React `key` on the `LottieView`),
+because a remount creates a new native view on every rebind, which cell reuse is there to avoid.
+
 **Clearing the source** (no source prop set) does steps 1 to 3 and loads nothing. iOS sets
 `animationView.animation = nil`. Android calls `(animationView.drawable as? LottieDrawable)
 ?.clearComposition()`, with `onAnimationFinish` suppressed for the cancel it causes.
@@ -186,7 +204,8 @@ thread and only while its `loadGeneration` is current.
   left outside a list that got shorter also play until the next scroll. The number stays bounded,
   and with the Core Animation engine it costs the main thread little, so we add no other signal.
 - A rebind shows the new animation, or nothing while it loads, but never the old frame.
-- Callbacks of the old source never reach the new item.
+- Callbacks of the old source never reach the new item. For a rebind with the same source this
+  holds only when the app passes `recyclingKey`. The README recommends it for every list row.
 - Android cache-miss loads finish in a later turn, so `onAnimationLoaded` can arrive after the
   cell is on screen. The generation guard makes this safe.
 - Breaking change from v8: `autoPlay` with `loop` and a non-zero `progress` loops the whole

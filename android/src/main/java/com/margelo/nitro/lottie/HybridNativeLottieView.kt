@@ -63,6 +63,8 @@ private constructor(
       if (field != value) sourceDirty = true
       field = value
     }
+  // Stored only. A change must reload like a source change (spec "Sources and list reuse").
+  override var recyclingKey: String? = null
   override var resizeMode: LottieResizeMode = LottieResizeMode.CONTAIN
   override var renderMode: LottieRenderMode = LottieRenderMode.AUTOMATIC
   override var imageAssetsFolder: String? = null

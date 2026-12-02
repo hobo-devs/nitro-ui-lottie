@@ -27,6 +27,7 @@ const nativePropSetters: {
   sourceJson: (view, value) => { view.sourceJson = value },
   sourceURL: (view, value) => { view.sourceURL = value },
   sourceDotLottieURI: (view, value) => { view.sourceDotLottieURI = value },
+  recyclingKey: (view, value) => { view.recyclingKey = value },
   resizeMode: (view, value) => { view.resizeMode = value ?? 'contain' },
   renderMode: (view, value) => { view.renderMode = value ?? 'AUTOMATIC' },
   imageAssetsFolder: (view, value) => { view.imageAssetsFolder = value },
@@ -164,6 +165,7 @@ class NativeEvents {
 export function LottieView({
   ref,
   source,
+  recyclingKey,
   progress = 0,
   speed = 1,
   duration,
@@ -237,6 +239,7 @@ export function LottieView({
       sourceJson={sources.sourceJson}
       sourceURL={sources.sourceURL}
       sourceDotLottieURI={sources.sourceDotLottieURI}
+      recyclingKey={recyclingKey}
       resizeMode={resizeMode}
       renderMode={renderMode}
       imageAssetsFolder={imageAssetsFolder}
