@@ -364,8 +364,13 @@ cells and the window count).
   cell of UICollectionView's reuse pool: no index path, not in `visibleCells`, `isHidden` set,
   still a subview of the collection view, and the frame of the row it last showed (row 7 at
   y = 532 while the list was at y = 15,017; row 196 just above the visible area). At rest the
-  collection view had 9 cell subviews: 7 visible and 2 hidden, and both hidden ones played. No
-  hidden cell held a row that was about to show, so they were not prefetched cells. UIKit hides
+  collection view had 9 cell subviews: 7 visible and 2 hidden, and both hidden ones played. A
+  hidden cell held a row behind the visible ones, or, after the list got shorter (the summary
+  card), a row it had shown before (124 of the 138 hidden cells ahead of the visible rows were
+  seen with the list 45 pt tall). With cell prefetching turned off for a test
+  (`isPrefetchingEnabled = false` on the list, 6 runs, before the fix), the results did not
+  change: 1 view 1 s after the scroll in each run (2, 1, 1, 1, 1, 1 with prefetching), and hidden
+  cells at the same row distances. So they were not prefetched cells. UIKit hides
   the cells through the layer: KVO on the cell layer's `hidden` fired, KVO on `UIView.isHidden`
   did not. The first fix observed `UIView.isHidden` and changed nothing (2, 1, 1, 1, 1, 1 again).
 - **Frames.** Every list, grid, prop-storm, swap and render-mode run holds 59 to 60 fps with at

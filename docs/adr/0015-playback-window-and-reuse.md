@@ -144,7 +144,9 @@ suspended run through its completion, so native code tracks the run in flight it
 not depend on the library's completion for a suspended or interrupted run.
 
 **Hidden screens.** A screen that `nitro-ui-navigation` hides (a tab switch or a stack push) gets
-no special handling. Only "in a window" counts; the view has no visibility check. There
+no special handling. Only "in a window" counts; the view has no visibility check. The iOS hidden
+list cell (see "One start path") is part of "in a window": it looks only at the nearest
+`UICollectionViewCell`, which UIKit hides when it puts the cell in its reuse pool. There
 is no reliable cross-platform signal for "hidden by navigation", and a visibility check would add
 a second start-deferral path on both platforms for a small gain. What happens depends on what
 each platform's navigation does with the hidden view:
@@ -279,9 +281,10 @@ thread and only while its `loadGeneration` is current.
   stay in the window and played on. Phase 3 first measured 1 or 2 such views 1 s after a scroll
   (ADR 0019). Logs of every cell on an iPhone 12 Pro (iOS 27.2.1) showed that each of them was a
   pooled cell: no index path, not in `visibleCells`, `isHidden` set, the frame of the row it last
-  showed (row 7 at y = 532 while the list was at y = 15,017). None was a prefetched cell (none held
-  a row that was about to show). The cells left outside a list that got shorter are pooled cells
-  too. iOS now treats a hidden cell as a window exit (ADR 0017), and 1 s after a scroll 0 views
+  showed (row 7 at y = 532 while the list was at y = 15,017). The cells left outside a list that
+  got shorter are pooled cells too: hidden, with the rows they showed before. With cell
+  prefetching turned off for a test (`isPrefetchingEnabled = false`), the hidden cells and the
+  counts were the same, so none was a prefetched cell. iOS now treats a hidden cell as a window exit (ADR 0017), and 1 s after a scroll 0 views
   play in 6 of 6 runs.
 - A rebind shows the new animation, or nothing while it loads, but never the old frame.
 - Callbacks of the old source never reach the new item. For a rebind with the same source this
