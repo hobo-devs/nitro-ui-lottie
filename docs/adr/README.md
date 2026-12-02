@@ -24,6 +24,7 @@ tells what we decided, why, and what follows from it.
 | 0015 | [Playback, window and cell reuse](0015-playback-window-and-reuse.md)   | Accepted |
 | 0016 | [Android Lottie view](0016-android-lottie-view.md)                     | Accepted |
 | 0017 | [iOS Lottie view](0017-ios-lottie-view.md)                             | Accepted |
+| 0018 | [Debug counters](0018-debug-counters.md)                               | Accepted |
 
 ## Add a record
 

@@ -57,6 +57,8 @@ let package = Package(
       sources: swiftSources,
       cxxSettings: cxxSettings,
       swiftSettings: [
+        // Turns on the debug counters (ADR 0018).
+        .define("DEBUG", .when(configuration: .debug)),
         // UIKit implementations run synchronously on the host's main thread.
         .swiftLanguageMode(.v5),
         .unsafeFlags(["-strict-concurrency=minimal"]),

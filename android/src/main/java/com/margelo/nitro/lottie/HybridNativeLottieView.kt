@@ -174,7 +174,12 @@ private constructor(
     animationView.addAnimatorListener(animatorListener)
     animationView.addOnAttachStateChangeListener(attachListener)
     animationView.setFontAssetDelegate(AssetOrSystemFonts.delegate(animationView.context.assets))
+    LottieDebugCounters.register(this)
   }
+
+  /** The Lottie view, for the debug counters only (ADR 0018). */
+  internal val animationViewForDebug: LottieAnimationView
+    get() = animationView
 
   override fun afterUpdate() {
     nativeState.afterUpdate()
@@ -342,6 +347,7 @@ private constructor(
     // Ends the run without onAnimationFinish: the cancel below finds runInFlight false.
     runInFlight = false
     direction = Direction.FROM_SPEED
+    if (loadTask != null && LottieDebugCounters.enabled) LottieDebugCounters.loadsAbandoned++
     cancelLoad()
     // cancelAnimation() also resets the drawable's restore-on-visible for a suspended run, which
     // clearComposition() alone keeps when the animator is paused.
@@ -365,12 +371,14 @@ private constructor(
     // main thread, which then calls the same listener a second time. The `loadTask === task` check
     // drops that second call: the first one cleared `loadTask`.
     val success = LottieListener<LottieComposition> { composition ->
-      if (generation == loadGeneration && loadTask === task) onCompositionLoaded(composition)
+      if (generation == loadGeneration && loadTask === task) onCompositionLoaded(composition) else countStaleResult()
     }
     val failure = LottieListener<Throwable> { error ->
       if (generation == loadGeneration && loadTask === task) {
         cancelLoad()
         emitFailure("Could not load ${describe(source)}: ${error.message ?: error}")
+      } else {
+        countStaleResult()
       }
     }
     // Store first: on a finished task, addListener calls the listener before it returns.
@@ -385,6 +393,14 @@ private constructor(
       task.removeListener(success)
       task.removeFailureListener(failure)
     }
+    if (LottieDebugCounters.enabled) {
+      // A task that finished inside addListener was a cache hit; any other one loads in the background.
+      if (loadTask === task) LottieDebugCounters.backgroundLoads++ else LottieDebugCounters.cacheHits++
+    }
+  }
+
+  private fun countStaleResult() {
+    if (LottieDebugCounters.enabled) LottieDebugCounters.staleResultsDropped++
   }
 
   private fun createTask(source: Source): LottieTask<LottieComposition> {
@@ -451,6 +467,7 @@ private constructor(
     // An explicit start that waited for this load wins over autoPlay.
     if (autoPlay && pendingStart == null) requestStart(Start.AutoPlay) else runPendingStartIfReady()
     // A start above can emit nothing, so the generation is still the one that loaded.
+    if (LottieDebugCounters.enabled) LottieDebugCounters.compositionsShown++
     onAnimationLoaded?.callOnUI()
   }
 
@@ -547,6 +564,7 @@ private constructor(
   }
 
   private fun emitFailure(message: String) {
+    if (LottieDebugCounters.enabled) LottieDebugCounters.failures++
     onAnimationFailure?.callOnUI(message)
   }
 
