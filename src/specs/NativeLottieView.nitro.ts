@@ -26,10 +26,15 @@ export * from '#nitro/NativeLottieView'
  * - Source precedence when more than one is set: json > name > dotLottie > url.
  *
  * Sources and list reuse (ADR 0015). A `LottieView` in a reused list cell is not unmounted; it gets
- * a prop update with a new source. There is no prepare-for-reuse signal. On a source change,
- * including a change to no source, `afterUpdate()` must:
+ * a prop update with a new source. There is no prepare-for-reuse signal. A rebind to an item with
+ * the same source changes no source prop, so the app passes `recyclingKey` (an item id) to mark it.
+ * A source change is a change of the selected source, a change of `recyclingKey`, or both. "Change"
+ * compares with the value at the previous `afterUpdate()`; `undefined` is a value, so `'a' ->
+ * undefined` is a change. Both in one commit are one source change. On a source change, including a
+ * change to no source, `afterUpdate()` must:
  * 1. Increase `loadGeneration`, clear `pendingStart`, and reset the applied playback state so the
- *    new composition starts from `progress`.
+ *    new composition starts from `progress`. The applied playback state includes the previous
+ *    `progress` and `autoPlay` values and the stored range of `play(start, end)`.
  * 2. End the current run without `onAnimationFinish`.
  * 3. Remove the old composition before the new load starts, so the old frame is never drawn
  *    (iOS `animationView.animation = nil`; Android `(animationView.drawable as? LottieDrawable)
@@ -39,6 +44,12 @@ export * from '#nitro/NativeLottieView'
  *    `loadGeneration` is current. Android loads through `LottieCompositionFactory` tasks
  *    (`fromJsonString(json, key)`, `fromAsset(context, name, key)`) and calls
  *    `animationView.setComposition()` from the guarded listener. iOS parses on the main thread.
+ * A `recyclingKey` change with the same source runs all four steps and loads the same source again.
+ * It is cheap only on a cache hit (applied synchronously). Without a hit (`cacheComposition`
+ * `false`, an evicted entry, a URL not yet cached) it parses or fetches again, and the view is empty
+ * until it loads. Each load that finishes calls `onAnimationLoaded`, so the new item gets it, and
+ * `autoPlay` requests a start as for any newly loaded composition. With no source, a key change does
+ * steps 1 to 3 and loads nothing.
  *
  * Playback (ADR 0015). "In a window" is `view.window != nil` on iOS (the container) and
  * `animationView.isAttachedToWindow` on Android.
@@ -49,9 +60,9 @@ export * from '#nitro/NativeLottieView'
  *   replaced start emits nothing. When a composition loads with an explicit start pending, that
  *   start runs and `autoPlay` requests nothing. `pendingStart` runs
  *   and is cleared on window entry or after a composition loads, at the first moment both
- *   conditions are true. Window entry runs `pendingStart` and nothing else. `pause()`, `reset()`
- *   and a source change clear it. lottie-ios 4.6.0 does not queue `play()` until a window, so this
- *   deferral is ours on both platforms.
+ *   conditions are true. Window entry runs `pendingStart` and nothing else. `pause()`, `reset()`,
+ *   a source change (also a `recyclingKey` change) clear it. lottie-ios 4.6.0
+ *   does not queue `play()` until a window, so this deferral is ours on both platforms.
  * - Window exit pauses a run in flight at its frame, without `onAnimationFinish`; window entry
  *   continues it. This result is required. The expected mechanism is the library (iOS
  *   `backgroundBehavior = .pauseAndRestore`, Android `LottieDrawable` visibility); verify it, and
@@ -63,7 +74,9 @@ export * from '#nitro/NativeLottieView'
  *   `speed`, `duration` and `loop` changes apply to a run in flight without ending it.
  * - `onAnimationFinish` is sent at most once per run: `false` when a non-looping run reaches its
  *   end; `true` for the run in flight when `play()`, `pause()` or `reset()` interrupts it, before a
- *   new run starts. Never for changes applied in `afterUpdate()` and never for window exit or entry.
+ *   new run starts. Never for changes applied in `afterUpdate()` (a source or `recyclingKey`
+ *   change, an `autoPlay` restart, `speed`, `duration` or `loop` changes) and never for
+ *   window exit or entry.
  *
  * Composition cache (ADR 0015). With `cacheComposition`, cache parsed compositions in a bounded
  * cache with collision-free keys: the JSON string itself (not a 32-bit hash), the resolved
@@ -98,6 +111,11 @@ export declare class NativeLottieView extends View {
   sourceURL: string | undefined
   /** A remote or file URL of a `.lottie` (dotLottie) archive. */
   sourceDotLottieURI: string | undefined
+  /**
+   * Identifies the item a reused view shows. A change is a source change even when the source props
+   * are equal: the view reloads the same source and starts fresh (see "Sources and list reuse").
+   */
+  recyclingKey: string | undefined
 
   /** Defaults to `'contain'`. */
   resizeMode: LottieResizeMode

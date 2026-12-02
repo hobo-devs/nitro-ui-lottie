@@ -51,6 +51,18 @@ export interface LottieViewProps extends Omit<SharedViewProps, 'children'> {
   source: LottieSource
 
   /**
+   * Identifies the item this view shows, for example the row's item id. Pass it in rows of a
+   * native `List`. The list reuses a cell for another item without unmounting the `LottieView`;
+   * when the new item has the same `source`, `progress` and `autoPlay`, nothing changes and the
+   * view keeps the old item's frame, run and finish event. A new `recyclingKey` makes the view
+   * start fresh: it ends the old run without `onAnimationFinish`, loads the source again, calls
+   * `onAnimationLoaded` and, with `autoPlay`, plays from `progress`. The reload is synchronous
+   * and cheap when the composition is cached (`cacheComposition`, the default). Without a cache
+   * hit the source is parsed or fetched again and the view is empty until it loads.
+   */
+  recyclingKey?: string
+
+  /**
    * A number between 0 and 1 representing the normalized progress of the animation.
    * Updating it moves the animation to that progress. Defaults to 0.
    */

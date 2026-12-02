@@ -55,6 +55,26 @@ The NitroUI bundler inlines `.json` imports as objects. It does not package othe
 importing a `.lottie` file or using a numeric asset (`require('./a.lottie')`) is not supported.
 Host dotLottie files remotely or bundle them natively and refer to them by name or URL.
 
+## Lists
+
+A native `List` reuses cells. A `LottieView` in a reused cell is not unmounted; it gets the props
+of the new item. When the new item has the same `source`, `progress` and `autoPlay` as the old
+one, nothing changes, so the view keeps the old item's state: a finished non-looping animation
+stays on its last frame and does not play again, a looping one continues the old run, and the old
+run's `onAnimationFinish` goes to the new item's callbacks.
+
+Pass `recyclingKey` with the item's id in every list row:
+
+```tsx
+<LottieView source={animation} recyclingKey={item.id} autoPlay loop={false} layout={{ width: 48, height: 48 }} />
+```
+
+A new `recyclingKey` is handled like a new source. The view ends the old run without
+`onAnimationFinish`, loads the source again, calls `onAnimationLoaded` and, with `autoPlay`, plays
+from `progress`. With `cacheComposition` (the default) the reload is a synchronous cache hit. On a
+cache miss (`cacheComposition={false}`, an evicted entry, a URL that is not cached yet) the source
+is parsed or fetched again and the cell is empty until it loads.
+
 ## Differences from lottie-react-native
 
 - Colors use NitroUI's `processColor`: numbers are `0xRRGGBBAA`, and CSS color strings work.
@@ -64,6 +84,7 @@ Host dotLottie files remotely or bundle them natively and refer to them by name 
   `useNativeLooping`, `onAnimationLoop`) are not available.
 - `LottieView` is a function component. The ref exposes `play`, `pause`, `resume` and `reset`.
 - `LottieView` is a named export as well as the default export.
+- New: `recyclingKey` resets a view that a native list reuses for another item (see Lists).
 - Breaking: `autoPlay` with `loop` and a `progress` seeks to `progress`, then loops the whole
   composition. v8 looped only from `progress` to the end. Use `play(startFrame, endFrame)` for a
   part of the animation.
