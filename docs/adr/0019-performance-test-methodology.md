@@ -40,7 +40,7 @@ measure, how, on which devices, and what the numbers do not tell.
 
 | Test | Scenario | Pass criteria |
 | --- | --- | --- |
-| Recycled list | 600 rows, `autoPlay` + `loop`, `recyclingKey` = the row index, sources from a hash of the index (3 JSON files, a remote JSON URL in 1 of 10 rows, a broken URL in 1 of 25); auto-scroll 1500 pt/s for 10 s | 0 stale events: a finish, a second load for one binding, a load for the broken URL, a failure for a good source. Every same-source rebind (a row with the same source as the cell's previous row) gets its own load or failure event, so it replays. Off-screen playing 1 s after the scroll stops: 0 on Android, at most 1 on iOS (see below). |
+| Recycled list | 600 rows, `autoPlay` + `loop`, `recyclingKey` = the row index, sources from a hash of the index (3 JSON files, a remote JSON URL in 1 of 10 rows, a broken URL in 1 of 25); auto-scroll 1500 pt/s for 10 s | 0 stale events: a finish, a second load for one binding, a load for the broken URL, a failure for a good source. Every same-source rebind (a row with the same source as the cell's previous row) gets its own load or failure event, so it replays. Off-screen playing 1 s after the scroll stops: 0 (iOS since the hidden-cell fix, ADR 0017; before, at most 1 on iOS). |
 | Recycled list, control | The same run with a plain view in place of each LottieView (the LottieView toggle) | Comparison only |
 | Cache on vs off | Same list, JSON rows only, once with `cacheComposition` on and once off | Comparison only |
 | Grid stress | N looping Watermelon views, N = 1, 10, 25, 50, 100; 4 s each after 1.5 s | Comparison only |
@@ -246,7 +246,7 @@ before each churn run. Memory is PSS. "+15 s" is `dumpsys meminfo` about 15 s af
 
 ### Not covered
 
-- iOS on a device. There is no physical iPhone here, so iOS has only simulator numbers.
+- iOS on a device: see the iPhone 12 Pro section below.
 - Other Android phones, a 60 Hz panel, low-end devices, and long runs with heat build-up. The
   thermal status, read once after the render-modes runs, was 0 (none).
 - Repeated runs: each test ran once in the release build, except render modes (3) and churn (3
@@ -254,6 +254,144 @@ before each churn run. Memory is PSS. "+15 s" is `dumpsys meminfo` about 15 s af
 - Render-thread and GPU frame drops: the HUD sees the main thread only. No Perfetto trace was
   taken.
 - The counter rows come from a debuggable build of the same code, not from the shipped build.
+
+## Release build, iPhone 12 Pro (2026-12-02)
+
+**Device.** iPhone 12 Pro (iPhone13,3, A14), iOS 27.2.1, 60 Hz panel. The HUD read 60 Hz in
+every run.
+
+**Build.** `xcodebuild -project ios/NitroUI.xcodeproj -scheme NitroUI -configuration Release
+-destination id=<udid> -allowProvisioningUpdates DEVELOPMENT_TEAM=<team>` from `example/`
+(commit `ddd3f9c`, which has the hidden-cell fix of ADR 0017), then
+`xcrun devicectl device install app`. `nitro-ui ios --release` builds for a simulator only, so
+`xcodebuild` is called directly. The team is passed on the command line and is not committed.
+Release configuration, Hermes bytecode bundle embedded in the app, no dev server. The app is
+23 MB.
+
+**Unattended runs.** The device tools cannot drive a physical iPhone, so the example app runs the
+tests itself: launched with `-PerfAutoRun <plan>` (`example/src/perf/autoRun.ts`), it opens the
+Performance tab, runs each step, logs the `[perf-result]` line and goes back; the last screen
+stays open. `all` is the plan below. The app was launched with
+`DEVICECTL_CHILD_OS_ACTIVITY_DT_MODE=enable xcrun devicectl device process launch --console
+--device <udid> com.example.example -- -PerfAutoRun all`; `OS_ACTIVITY_DT_MODE` copies `os_log`
+lines, and so the `[perf-result]` lines, to the console. Screenshots came from
+`xcrun devicectl device capture screenshot`. So the touch input of a person is not part of these
+runs, and the recycled list starts 2 s after its screen opens.
+
+**Two kinds of runs**, as on the Pixel:
+
+- **Release.** The app as built. Every timing, frame, memory and JavaScript-counted value comes
+  from these runs.
+- **Release, counters forced on.** The same build with `LottieDebugCounters.enabled` set to
+  `true` for this run only (not committed). The rows marked "(counters)" come from it: off-screen
+  playing, views in window and alive, and load counts. Its timings were within the spread of the
+  release runs (list bind 1.95 against 1.97 ms, busy 36% against 36%).
+
+Each test ran once with plan `all`, in the order of the table, in a newly launched app; the
+recycled list ran twice, and the table shows the first run.
+
+| Test | Metric | iPhone 12 Pro, release (60 Hz) | iOS simulator, debug (60 Hz) |
+| --- | --- | --- | --- |
+| Recycled list | FPS · dropped frames · main thread busy | 59.8 · 1 · 36% (2nd run 59.4 · 5 · 37%) | 56.8 · 35 · 28% |
+| | Bind time avg / p95 / max | 1.97 / 3.49 / 11.3 ms | 2.1 / 2.8 / 3.9 ms |
+| | Rows bound | 197 | 198 |
+| | Same-source rebinds · replayed | 45 · 45 | 13 · 13 |
+| | Loaded / failed events | 189 / 8 | 190 / 8 |
+| | Stale events | 0 | 0 |
+| | Off-screen playing: max while scrolling / 1 s after (counters) | 1 / 0 (2 runs) | 2 / 1 |
+| | Loads: main thread / background / cache hit (counters) | 0 / 8 / 189 | 0 / 8 / 190 |
+| Recycled list, control (plain view, no Lottie) | FPS · dropped · busy | 60.0 · 0 · 21% | 60.1 · 0 · 19% |
+| | Bind time avg / p95 / max | 2.16 / 2.68 / 4.39 ms | 2.2 / 3.4 / 3.8 ms |
+| Cache on | FPS · dropped · busy | 59.8 · 1 · 36% | 57.5 · 27 · 27% |
+| | Bind avg / p95 | 1.67 / 2.81 ms | 2.1 / 2.8 ms |
+| | Load latency p50 / p95 | 1.15 / 2.39 ms | 1.5 / 2.2 ms |
+| | Main-thread loads (time) (counters) | 0 (0 ms) | 0 (0 ms) |
+| Cache off | FPS · dropped · busy | 59.0 · 10 · 42% | 54.1 · 63 · 38% |
+| | Bind avg / p95 | 7.25 / 12.4 ms | 7.1 / 11.8 ms |
+| | Load latency p50 / p95 | 5.98 / 12.1 ms | 6.6 / 11.1 ms |
+| | Main-thread loads (time) (counters) | 198 (1,182 ms) | 182 (1,008 ms) |
+| Grid stress | N = 1 / 10 / 25 / 50 / 100: FPS | 60.0 / 59.7 / 60.0 / 59.7 / 59.9 | 60.0 / 60.0 / 60.2 / 59.2 / 60.0 |
+| | N = 1 / 10 / 25 / 50 / 100: main thread busy | 2 / 2 / 3 / 3 / 4% | 2 / 2 / 1 / 3 / 2% |
+| Mount/unmount churn | Cycle time avg (50 views) | 248 ms | 310 ms |
+| | FPS · dropped · busy | 12.1 · 601 · 95% | 9.7 · 781 · 92% |
+| | In window before → after · playing but not visible after (counters) | 0 → 0 · 0 | 0 → 0 · 0 |
+| | Views alive before → after → +3 s (counters) | 146 → 689 → 251 | 101 → 1,104 → 1,104 |
+| | Memory before → +3 s after | 83 → 215 MB | 154 → 626 MB |
+| Prop storm, 1 view | Update avg / p95 / max | 0.54 / 0.61 / 1.25 ms | 2.3 / 3.7 / 5.7 ms |
+| | FPS · dropped | 58.6 · 12 (one 170 ms frame) | 60.1 · 0 |
+| Prop storm, 10 views | Update avg / p95 (per view avg) | 0.75 / 1.01 ms (0.07 ms) | 2.4 / 2.9 ms (0.24 ms) |
+| | FPS · dropped | 59.8 · 0 | 59.6 · 5 |
+| Source swap, 50 ms | Changes · loaded / failed | 200 · 171 / 28 | 200 · 171 / 28 |
+| | Stale events · last source loaded once | 0 · yes | 0 · yes |
+| | Main-thread loads (time) · abandoned / stale dropped (counters) | 86 (474 ms) · 1 / 1 | 86 (352 ms) · 1 / 1 |
+| Source swap, 16 ms | Changes · stale events · last source loaded once | 624 · 0 · yes | not run |
+| Render modes | AUTOMATIC / HARDWARE / SOFTWARE main thread busy | 4 / 7 / 36% | 1 / 1 / 18% |
+| | FPS · dropped, every mode | 59.8 · 0 | 60.0 |
+
+**Hidden-cell fix, before and after** (ADR 0017). Release, 3 recycled-list runs each in a newly
+launched app, with the library at `15fd7c5` (before) and at the fix (after). The example app was
+the same. The off-screen rows come from builds with the counters forced on and extra temporary
+cell logging, 6 runs each.
+
+| Recycled list | Before (3 runs) | After (3 runs) |
+| --- | --- | --- |
+| FPS · dropped · busy | 59.7 · 1 · 36%; 59.2 · 6 · 36%; 59.4 · 5 · 37% | 59.8 · 0 · 36%; 59.4 · 5 · 37%; 59.3 · 5 · 37% |
+| Bind time avg / p95 | 2.73 / 4.29; 2.77 / 4.26; 2.76 / 4.28 ms | 1.96 / 3.66; 1.94 / 3.55; 2.00 / 3.66 ms |
+| Stale events | 0; 0; 0 | 0; 0; 0 |
+| Off-screen playing 1 s after (6 runs, counters) | 2, 1, 1, 1, 1, 1 | 0, 0, 0, 0, 0, 0 |
+| Off-screen playing, max while scrolling (6 runs, counters) | 2, 1, 1, 1, 1, 1 | 1 in each run |
+
+The main thread is as busy as before. The bind is 0.8 ms shorter, likely because a pooled cell
+is still hidden while it binds, so the `autoPlay` start now waits until UIKit shows the cell,
+after the bind (not measured). So the work moved; it did not go away. The 1 view while scrolling
+after the fix is a visible edge row: its cell overlaps the list by a few points, its LottieView
+does not.
+
+Screenshots: `docs/screenshots/iphone12pro-playground.png`, `iphone12pro-recycled-midscroll.png`,
+`iphone12pro-recycled-result.png` and `iphone12pro-grid.png`, from the counters-on build. The
+status bar is cropped. The grid HUD shows 46 views playing that are not visible: they are in the
+grid's `ScrollView` below its visible area and in the window, which the rules allow (only list
+cells and the window count).
+
+### Findings on the iPhone
+
+- **Pass criteria.** All pass. Recycled list: 0 stale events, 45 of 45 same-source rebinds
+  replayed, 0 off-screen views playing 1 s after the scroll (counters). Churn: 0 views in the
+  window before and after, none playing when not visible. Source swap: 0 stale or out-of-order
+  events at 50 ms and 16 ms, and the last source loaded once. No crash in any run.
+- **Off-screen rows.** The cause of the iOS off-screen rows is found and fixed (ADR 0015,
+  ADR 0017). Logs of every cell, taken on each counter read, showed each off-screen player in a
+  cell of UICollectionView's reuse pool: no index path, not in `visibleCells`, `isHidden` set,
+  still a subview of the collection view, and the frame of the row it last showed (row 7 at
+  y = 532 while the list was at y = 15,017; row 196 just above the visible area). At rest the
+  collection view had 9 cell subviews: 7 visible and 2 hidden, and both hidden ones played. No
+  hidden cell held a row that was about to show, so they were not prefetched cells. UIKit hides
+  the cells through the layer: KVO on the cell layer's `hidden` fired, KVO on `UIView.isHidden`
+  did not. The first fix observed `UIView.isHidden` and changed nothing (2, 1, 1, 1, 1, 1 again).
+- **Frames.** Every list, grid, prop-storm, swap and render-mode run holds 59 to 60 fps with at
+  most 12 dropped frames. The phone drops fewer frames than the debug simulator.
+- **Lottie's share of the list cost.** The bind takes about the same time with and without Lottie
+  (1.97 against 2.16 ms), but the main thread is 15 points busier (36% against 21%), outside the
+  bind. On the simulator the difference was 9 points.
+- **Cache.** As on the simulator, a miss parses on the main thread: about 6 ms per JSON row
+  (1,182 ms for 198 rows), the bind goes from 1.7 to 7.3 ms and the list drops 10 frames
+  against 1.
+- **Render modes.** The main-thread engine (SOFTWARE) costs 36% of the main thread for 9 views,
+  the Core Animation engine 7%. All three hold 60 fps.
+- **Churn.** A cycle of 50 views takes 248 ms (about 5 ms per view mounted and removed), and the
+  run holds only 12 fps. Mount cost is the most expensive path on the phone. The views alive went
+  from 689 to 251 within 3 s, so the JavaScript garbage collector ran during the wait.
+- **Prop storm.** One 170 ms frame in the 1-view run (12 dropped frames); the 10-view run had
+  none. We did not find the cause; it was the first test after the churn run.
+
+### Not covered on the iPhone
+
+- Repeated runs of the whole plan: each test ran once (the recycled list 2 times, and 3 times
+  each for the fix comparison).
+- Instruments traces: the HUD sees the main thread only.
+- The iPhone 17 simulator was held by another device session during this work, so the cell logs
+  and the fix were checked on the phone only.
+- Other iPhones, ProMotion (120 Hz) panels, and heat over long runs.
 
 ## Findings
 
@@ -274,17 +412,16 @@ before each churn run. Memory is PSS. "+15 s" is `dumpsys meminfo` about 15 s af
   With `recyclingKey` the Android bind average went from 2.6 to 3.4 ms, and 119 of 198 binds
   now reload the same source; we did not measure how much of the difference comes from the reload.
   The iOS bind time did not change (13 reloads).
-- **Off-screen rows.** Android pauses every reused row. On iOS the list keeps about one more cell
-  in the window than it shows (at rest: 9 cells bound, 8 visible), and that cell plays. While
-  scrolling at most 2 such views played at once. A second after the scroll stopped, the first pass
-  saw 1; in the second pass 4 of 6 runs saw 2 (with and without `recyclingKey`), which is above
-  the target of 1. We did not find which cell the second one is. The off-screen work stays
-  bounded and does not grow with the list. We did not determine whether that
-  cell is a prefetched cell or a reused cell that UIKit keeps hidden in the window (ADR 0015 asked
-  this): the counters cannot tell them apart. After the list gets shorter (the summary card pushes
-  it down), up to 5 cells stay in the window outside the list's bounds and play until the next
-  scroll. With the default Core Animation engine this costs the main
-  thread nothing; with `renderMode: 'SOFTWARE'` it does. The library has no signal for it.
+- **Off-screen rows.** Android pauses every reused row. On iOS, before the hidden-cell fix, the
+  list kept cells in the window that it did not show, and they played: while scrolling at most 2
+  at once; a second after the scroll stopped, the first pass saw 1 and in the second pass 4 of 6
+  runs saw 2 (with and without `recyclingKey`), above the target of 1. After the list got shorter
+  (the summary card pushes it down), up to 5 cells stayed in the window outside the list's bounds
+  and played until the next scroll. The counters could not tell what these cells were. Cell logs
+  on the iPhone 12 Pro (see that section) showed that all of them were cells of
+  UICollectionView's reuse pool, which UIKit hides and keeps as subviews, not prefetched cells.
+  iOS now treats a hidden cell as a window exit (ADR 0017): 1 s after the scroll, 0 views play
+  in 6 of 6 runs on the phone. The simulator was not checked again after the fix.
 - **Cache.** On iOS a cache miss parses on the main thread: about 5.5 ms per JSON row in the
   simulator, which raises the bind time from 2 to 7 ms and doubles the dropped frames. Android
   parses misses in the background, so the bind stays cheap and only the load latency grows.
