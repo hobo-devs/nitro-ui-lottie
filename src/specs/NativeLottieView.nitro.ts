@@ -33,8 +33,10 @@ export * from '#nitro/NativeLottieView'
  * undefined` is a change. Both in one commit are one source change. On a source change, including a
  * change to no source, `afterUpdate()` must:
  * 1. Increase `loadGeneration`, clear `pendingStart`, and reset the applied playback state so the
- *    new composition starts from `progress`. The applied playback state includes the previous
- *    `progress` and `autoPlay` values and the stored range of `play(start, end)`.
+ *    new composition starts from `progress`. The applied playback state includes the stored range
+ *    of `play(start, end)`. It does not include the baseline for `progress` and `autoPlay` changes:
+ *    that is always the value at the previous `afterUpdate()`, also across a source or key change,
+ *    so the next commit does not see a change that did not happen.
  * 2. End the current run without `onAnimationFinish`.
  * 3. Remove the old composition before the new load starts, so the old frame is never drawn
  *    (iOS `animationView.animation = nil`; Android `(animationView.drawable as? LottieDrawable)
@@ -55,9 +57,10 @@ export * from '#nitro/NativeLottieView'
  * `animationView.isAttachedToWindow` on Android.
  * - One start path. `play()`, `resume()` and an `autoPlay` start all call one function. It starts
  *   now when the view is in a window and a composition is loaded. Otherwise it stores the start in
- *   one `pendingStart` slot. An explicit start (`play()`, `resume()`) replaces any earlier one; an
- *   `autoPlay` start replaces only an earlier `autoPlay` start and never an explicit one. A
- *   replaced start emits nothing. When a composition loads with an explicit start pending, that
+ *   one `pendingStart` slot. `play()` and `resume()` are explicit starts. `play()` replaces any
+ *   earlier start; `resume()` replaces only an `autoPlay` start and keeps an explicit one (see
+ *   below); an `autoPlay` start replaces only an earlier `autoPlay` start and never an explicit
+ *   one. A replaced start emits nothing. When a composition loads with an explicit start pending, that
  *   start runs and `autoPlay` requests nothing. `pendingStart` runs
  *   and is cleared on window entry or after a composition loads, at the first moment both
  *   conditions are true. Window entry runs `pendingStart` and nothing else. `pause()`, `reset()`,

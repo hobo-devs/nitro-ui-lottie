@@ -75,9 +75,10 @@ which can collide, and phase 1 iOS does not cache JSON at all.
 function:
 
 - If the view is in a window and a composition is loaded, start now.
-- Otherwise store the start in one `pendingStart` slot. An explicit start (`play()`, `resume()`)
-  replaces any earlier one. An `autoPlay` start replaces only an earlier `autoPlay` start, never an
-  explicit one: the app's own call wins. A replaced start never ran, so it emits nothing.
+- Otherwise store the start in one `pendingStart` slot. `play()` and `resume()` are explicit
+  starts. `play()` replaces any earlier start. `resume()` replaces only an `autoPlay` start and
+  keeps a pending explicit start (see "Seeks, `reset()` and the stored range"). An `autoPlay` start
+  replaces only an earlier `autoPlay` start, never an explicit one: the app's own call wins. A replaced start never ran, so it emits nothing.
 - When a composition loads while an explicit start is pending, that start runs and `autoPlay`
   requests no start of its own. With nothing pending, `autoPlay` requests its start as usual.
 - `pendingStart` runs, and is cleared, at the first moment both conditions are true: on window
@@ -148,7 +149,9 @@ before the code review; Android is changed to match.
   a range (`play()` with no frames, an `autoPlay` start) and a source change clear the stored range.
   A seek, `reset()` and `pause()` keep it. `resume()` with a stored range plays that range in its
   direction, from the current frame when that frame is inside the range, else from `startFrame`.
-  lottie-ios `play(fromFrame:toFrame:)` already behaves this way.
+  lottie-ios `play(fromFrame:toFrame:)` does this with the Core Animation engine
+  (`addNewAnimationForContext` starts from `currentFrame` when it is inside the range). The
+  main-thread engine is not checked yet.
 - `resume()` while an explicit start is pending keeps that start unchanged: a pending
   `play(start, end)` keeps its range, its direction and its seek to `startFrame`. `resume()`
   replaces only a pending `autoPlay` start. Before, iOS kept the range but dropped the seek to
@@ -170,7 +173,9 @@ maintainer confirmed this rule.
 **Source change, including a rebind in a reused list cell.** In `afterUpdate()`:
 
 1. Increase `loadGeneration`, clear `pendingStart`, and reset the applied playback state so the
-   new composition starts from `progress`.
+   new composition starts from `progress`. This includes the stored range of `play(start, end)`.
+   The baseline for `progress` and `autoPlay` changes stays the value at the previous
+   `afterUpdate()`, also across a source or key change.
 2. End the current run without `onAnimationFinish`.
 3. Remove the old composition before the new load starts, so the old frame is never drawn. On a
    cache hit the new composition is set in the same `afterUpdate()`.
