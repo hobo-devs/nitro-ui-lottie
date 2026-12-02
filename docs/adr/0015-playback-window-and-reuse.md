@@ -180,6 +180,11 @@ thread and only while its `loadGeneration` is current.
 - Off-screen list cells do not animate on Android. On iOS this holds only if UICollectionView
   takes cells in its reuse pool out of the window. Phase 3 must check it with the list demo; if
   cells are only hidden, we need another signal.
+  Phase 3 measured it with the debug counters (ADR 0018, ADR 0019): the list keeps about one more
+  cell in the window than it shows, and that cell plays (at most 2 while scrolling). The counters
+  cannot tell whether it is a prefetched cell or a reused cell kept hidden in the window. Cells
+  left outside a list that got shorter also play until the next scroll. The number stays bounded,
+  and with the Core Animation engine it costs the main thread little, so we add no other signal.
 - A rebind shows the new animation, or nothing while it loads, but never the old frame.
 - Callbacks of the old source never reach the new item.
 - Android cache-miss loads finish in a later turn, so `onAnimationLoaded` can arrive after the

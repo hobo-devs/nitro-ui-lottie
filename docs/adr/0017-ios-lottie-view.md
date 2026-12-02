@@ -132,6 +132,7 @@ call `dispose()` yet (`detachDeletedInstance` has it commented out).
 - A remote source in a list is downloaded and parsed once per URL while it stays in the LRU
   cache. A changed file at the same URL is not seen until the entry is evicted.
 - A failed load is not retried until the source changes.
-- Phase 3 must still check whether `UICollectionView` takes reused cells out of the window
-  (ADR 0015).
-- `textFiltersIOS` and `imageAssetsFolder` are not checked on a device yet.
+- Phase 3 measured off-screen playback in a recycled list: about one cell beyond the visible
+  area stays in the window and plays (ADR 0015, ADR 0019).
+- `textFiltersIOS` was checked in the simulator in phase 3. `imageAssetsFolder` is not checked
+  yet: no example animation has image assets.
