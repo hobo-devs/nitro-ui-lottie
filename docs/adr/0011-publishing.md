@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. The release steps are superseded by [0020](0020-release-please.md).
 
 ## Context
 
