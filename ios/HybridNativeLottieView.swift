@@ -480,9 +480,16 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     animationView.textProvider = texts.isEmpty ? DefaultTextProvider() : DictionaryTextProvider(texts)
   }
 
-  /// Resolves the prop once per change, so an invalid color is reported once.
+  /// Resolves the prop once per change, so an invalid entry is reported once.
   private func resolveColorFilters() {
     colorProviders = colorFilters.compactMap { filter in
+      // Lottie matches stored keypaths as regular expressions, where `.` does not match a line
+      // break, so `**.Color` would not remove such a provider and it would stay on a reused view.
+      // `.newlines` is the set of line terminators that ICU's `.` skips.
+      if filter.keypath.rangeOfCharacter(from: .newlines) != nil {
+        fail("Invalid colorFilters keypath \(filter.keypath.debugDescription): line breaks are not supported")
+        return nil
+      }
       guard let rgba = UInt32(exactly: filter.color) else {
         fail("Invalid colorFilters color \(filter.color) for keypath \"\(filter.keypath)\": expected 0xRRGGBBAA")
         return nil

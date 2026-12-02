@@ -204,7 +204,11 @@ export declare class NativeLottieView extends View {
   /** Caches parsed compositions by source (see "Composition cache" above). Defaults to `true`. */
   cacheComposition: boolean
 
-  /** Color overrides. An empty array clears all previously applied overrides. */
+  /**
+   * Color overrides. An empty array clears all previously applied overrides. iOS skips an entry
+   * whose keypath contains a line break and reports it through `onAnimationFailure`: lottie-ios
+   * could not remove its provider again (ADR 0017).
+   */
   colorFilters: LottieColorFilter[]
   /** Android text replacements. An empty array clears them. */
   textFiltersAndroid: LottieTextFilterAndroid[]
