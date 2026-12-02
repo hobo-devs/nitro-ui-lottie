@@ -198,8 +198,10 @@ private constructor(
       changeSource(currentSource())
       return
     }
+    // With autoPlay a progress change requests a start instead (below).
+    if (progressChanged && !autoPlay) seek()
     if (animationView.composition == null) return
-    applyCompositionDependent(seek = progressChanged)
+    applyCompositionDependent()
     if (autoPlay && (progressChanged || autoPlayTurnedOn)) requestStart(Start.AutoPlay)
   }
 
@@ -309,11 +311,20 @@ private constructor(
   }
 
   /** Composition-dependent props. Call only with a composition, so lottie queues nothing. */
-  private fun applyCompositionDependent(seek: Boolean) {
+  private fun applyCompositionDependent() {
     animationView.repeatCount = if (loop) LottieDrawable.INFINITE else 0
     applySpeed()
     installColorFiltersIfNeeded()
-    if (seek) animationView.progress = progress.toFloat()
+  }
+
+  /**
+   * Goes to `value` of the whole composition. The min and max frames of an earlier range run stay
+   * on the animator and clamp every seek, so restore the full range first. Call only with a
+   * composition: without one, lottie queues both calls and runs them on the next composition.
+   */
+  private fun seekWhole(value: Float) {
+    animationView.setMinAndMaxProgress(0f, 1f)
+    animationView.progress = value
   }
 
   private fun effectiveSpeed(composition: LottieComposition): Float {
@@ -464,8 +475,9 @@ private constructor(
   private fun onCompositionLoaded(composition: LottieComposition) {
     cancelLoad()
     animationView.setComposition(composition)
+    applyCompositionDependent()
     // The animator keeps the previous frame across compositions: always seek to `progress`.
-    applyCompositionDependent(seek = true)
+    seekWhole(progress.toFloat())
     // An explicit start that waited for this load wins over autoPlay.
     if (autoPlay && pendingStart == null) requestStart(Start.AutoPlay) else runPendingStartIfReady()
     // A start above can emit nothing, so the generation is still the one that loaded.
@@ -512,10 +524,9 @@ private constructor(
       }
       Start.Resume -> animationView.resumeAnimation()
       Start.AutoPlay -> {
-        animationView.setMinAndMaxProgress(0f, 1f)
         direction = Direction.FROM_SPEED
         applySpeed()
-        animationView.progress = if (progress >= 1.0) 0f else progress.toFloat()
+        seekWhole(if (progress >= 1.0) 0f else progress.toFloat())
         animationView.resumeAnimation()
       }
     }
@@ -543,8 +554,23 @@ private constructor(
     val wasInFlight = runInFlight
     runInFlight = false
     animationView.cancelAnimation()
-    if (animationView.composition != null) animationView.progress = 0f
+    if (animationView.composition != null) seekWhole(0f)
     if (wasInFlight) emitFinish(true)
+  }
+
+  /**
+   * A `progress` change with autoPlay off (spec "Seek"). It ends the run in flight without
+   * onAnimationFinish: LottieValueAnimator.setFrame() alone does not stop the animator, and
+   * pauseAnimation() also cancels the restore of a run suspended by window exit. Without a
+   * composition, the next one loads at `progress` (onCompositionLoaded).
+   */
+  private fun seek() {
+    pendingStart = null
+    if (runInFlight) {
+      runInFlight = false
+      animationView.pauseAnimation()
+    }
+    if (animationView.composition != null) seekWhole(progress.toFloat())
   }
 
   override fun pause() {
