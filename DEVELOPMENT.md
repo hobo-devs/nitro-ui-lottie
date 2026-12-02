@@ -43,6 +43,7 @@ minor and `fix` or `perf` bumps the patch.
   time release-please updates the PR.
 - If a release publish fails, use "Re-run failed jobs" on that Publish run (not "Re-run all
   jobs", which publishes a preview instead).
+- If an outage drops a CI run, start it with `gh workflow run ci.yml --ref main`.
 
 [ADR 0020](docs/adr/0020-release-please.md) has the release details, including the manual
 publish fallback.
