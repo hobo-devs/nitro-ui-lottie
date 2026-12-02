@@ -17,7 +17,7 @@ tells what we decided, why, and what follows from it.
 | 0008 | [Source handling](0008-source-handling.md)                             | Accepted |
 | 0009 | [Repository layout](0009-repository-layout.md)                         | Accepted |
 | 0010 | [Generated Nitro bindings are not committed](0010-generated-bindings-not-committed.md) | Accepted |
-| 0011 | [Publishing](0011-publishing.md)                                       | Accepted |
+| 0011 | [Publishing](0011-publishing.md)                                       | Accepted, release steps superseded by 0020 |
 | 0012 | [No intrinsic size](0012-no-intrinsic-size.md)                         | Accepted |
 | 0013 | [Fix `duration`](0013-fix-duration.md)                                 | Accepted |
 | 0014 | [Callback timing](0014-callback-timing.md)                             | Accepted |
@@ -26,6 +26,7 @@ tells what we decided, why, and what follows from it.
 | 0017 | [iOS Lottie view](0017-ios-lottie-view.md)                             | Accepted |
 | 0018 | [Debug counters](0018-debug-counters.md)                               | Accepted |
 | 0019 | [Performance test methodology](0019-performance-test-methodology.md)   | Accepted |
+| 0020 | [Automated releases with release-please](0020-release-please.md)      | Accepted |
 
 ## Add a record
 

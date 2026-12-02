@@ -2,9 +2,14 @@ name: Publish
 
 # Publishes nitro-ui-lottie to npm through trusted publishing (OIDC).
 # Trusted publishing adds provenance automatically. No token or approval step.
+# The npm trusted publisher is bound to this file name (publish.yml). Do not rename it, and keep
+# the publish job in this workflow, not in a reusable workflow. See docs/adr/0020-release-please.md.
 #
-# - Push to main: publishes a preview build `<version>-preview.<run>.g<sha7>` on the `preview` tag.
+# - Push to main: release-please opens or updates the release PR. When the push merges that PR,
+#   release-please creates the tag and GitHub release, and the version is published on `latest`.
+#   Any other push publishes a preview build `<version>-preview.<run>.g<sha7>` on `preview`.
 # - Manual run on main: publishes a preview build, or the version in package.json on `latest`.
+#   If a release publish fails, use "Re-run failed jobs"; a manual `latest` run is the fallback.
 #   A manual run on another branch skips the job.
 
 on:
@@ -17,6 +22,9 @@ on:
       - Package.swift
       - nitro.json
       - package.json
+      # The first release PR changes only CHANGELOG.md and the manifest (package.json is already 0.1.0).
+      - .release-please-manifest.json
+      - release-please-config.json
       - .github/workflows/publish.yml
   workflow_dispatch:
     inputs:
@@ -33,17 +41,43 @@ concurrency:
 permissions: {}
 
 jobs:
+  release-please:
+    # Only pushes to main. A manual run skips this job and goes straight to publish.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # No id-token here. GITHUB_TOKEN events do not start other workflows, so the release it
+    # creates cannot trigger an `on: release` workflow; the publish job below reads its outputs.
+    permissions:
+      contents: write # tags, releases and the release PR branch
+      issues: write # labels on the release PR
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
   publish:
-    # Publish only from main, also for manual runs.
-    if: github.ref == 'refs/heads/main'
+    needs: release-please
+    # Publish only from main, also for manual runs (release-please is skipped then). If
+    # release-please fails, the push still publishes a preview.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
       id-token: write # npm trusted publishing and provenance
     steps:
+      # On a release, build the tagged commit. A queued run can be replaced by a newer push, and
+      # that later run creates the release; the tag still points at the release PR merge.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
           persist-credentials: false
 
       # This job can mint an OIDC token, so do not restore a shared cache.
@@ -74,10 +108,17 @@ jobs:
       - name: Set version
         id: version
         env:
-          CHANNEL: ${{ github.event_name == 'push' && 'preview' || inputs.channel }}
+          CHANNEL: >-
+            ${{ needs.release-please.outputs.release_created == 'true' && 'latest'
+            || github.event_name == 'push' && 'preview' || inputs.channel }}
         run: |
           base=$(node -p "require('./package.json').version")
           if [ "$CHANNEL" = "preview" ]; then
+            # package.json changes only at a release. Once that version is on npm, base previews
+            # on the next patch, so they sort above the release (0.1.1-preview > 0.1.0).
+            if [ -n "$(npm view "nitro-ui-lottie@$base" version 2>/dev/null)" ]; then
+              base="${base%.*}.$(( ${base##*.} + 1 ))"
+            fi
             # The "g" prefix keeps the identifier alphanumeric. A short SHA of only digits
             # with a leading zero is not valid semver.
             version="${base}-preview.${GITHUB_RUN_NUMBER}.g${GITHUB_SHA::7}"
