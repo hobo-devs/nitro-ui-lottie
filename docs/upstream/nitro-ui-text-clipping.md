@@ -10,10 +10,13 @@ Android: `Text` drops its last glyph when its left edge falls on a half pixel (4
 
 On a Pixel 7a (420 dpi, density 2.625), a single-line `Text` sometimes gets a frame that is
 1 px narrower than the width its measure function returned. The `TextView` then wraps the last
-word part to a second line, and the frame height hides that line. "SOURCE" shows as "SOURC" and
+glyphs to a second line, and the frame height hides that line. "SOURCE" shows as "SOURC" and
 "METHODS" as "METHOD". The same screen is correct on iOS and on a 480 dpi emulator.
 
-## Cause (from the 0.2.1 sources)
+## Likely cause
+
+This comes from reading the 0.2.1 sources and from a float simulation. It is not yet confirmed
+with frame numbers from the device.
 
 1. `textMeasure` (`nitro-ui-renderer/android/.../TextMeasurement.kt`) measures the `TextView` in
    whole pixels and returns `measuredWidth / density` as a `Float`. For a width of `W` px this is
@@ -21,7 +24,9 @@ word part to a second line, and the frame height hides that line. "SOURCE" shows
 2. Starlight `LayoutObject::RoundToPixelGrid` (`nitro-ui-layout-starlight/lynx/core/renderer/
    starlight/layout/layout_object.cc`) rounds the left and the right edge separately:
    `width = roundf((left + w) * s) / s - roundf(left * s) / s`. It has no special case for
-   measured (text) nodes. Yoga ceils the right edge of text nodes for this reason.
+   measured (text) nodes. Yoga does have one: `roundLayoutResultsToPixelGrid` in
+   `yoga/algorithm/PixelGrid.cpp` floors the left edge of a `NodeType::Text` node and ceils a
+   fractional width.
 3. When `left * s` is exactly `x.5` (for example 20 dp × 2.625 = 52.5 px), `roundf` rounds the
    left edge up. The right edge is `x.5 + W - ε` because of the float error in step 1, so it
    rounds down. The frame is `W - 1` px.
@@ -36,33 +41,94 @@ on a half pixel, which is why those devices show the full text.
 
 ## Repro
 
-```tsx
-import { ScrollView, ScrollViewContent, Text, View } from 'nitro-ui-renderer'
+The Playground header puts the `Text` in a row with `alignItems: 'center'`, so the label keeps
+its measured width. This screen does the same, and prints each label's frame in pixels.
 
+```tsx
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ScrollView, ScrollViewContent, Text, View, useSafeAreaInsets } from 'nitro-ui-renderer'
+
+const DENSITY = 2.625 // Pixel 7a, 420 dpi
 const WORDS = ['SOURCE', 'METHODS', 'PLAYBACK', 'DISPLAY', 'FILTERS']
 
-export function TextClipRepro() {
+function Probe({ text, weight = 'semibold', lines = 0, height }: {
+  text: string
+  weight?: 'regular' | 'semibold'
+  lines?: number
+  height?: number
+}) {
+  const ref = useRef<any>(null) // the Label instance type is not exported
+  const [info, setInfo] = useState('')
+  useEffect(() => {
+    const id = setTimeout(() => {
+      const frame = ref.current?.getFrameInWindow()
+      if (frame === undefined) return
+      setInfo(`x ${(frame.x * DENSITY).toFixed(2)}px  w ${(frame.width * DENSITY).toFixed(2)}px`)
+    }, 800)
+    return () => clearTimeout(id)
+  }, [])
   return (
-    <ScrollView layout={{ flex: 1 }}>
-      <ScrollViewContent>
-        {[16, 20, 20.5, 21].map((left) => (
-          <View key={left} layout={{ marginLeft: left, marginTop: 12 }}>
-            {WORDS.map((word) => (
-              <Text key={word} fontSize={13} fontWeight="semibold" style={{ background: '#a03030' }}>
-                {word}
-              </Text>
-            ))}
-          </View>
-        ))}
-      </ScrollViewContent>
-    </ScrollView>
+    <View layout={{ flexDirection: 'row', alignItems: 'center', marginBottom: 2 }}>
+      <Text
+        ref={ref}
+        color="#ffffff"
+        fontSize={13}
+        fontWeight={weight}
+        numberOfLines={lines}
+        layout={height === undefined ? undefined : { height }}
+        style={{ background: '#a03030' }}
+      >
+        {text}
+      </Text>
+      <Text color="#98989f" fontSize={11} layout={{ marginLeft: 8 }}>{info}</Text>
+    </View>
+  )
+}
+
+function Group({ title, left, children }: { title: string; left: number; children: ReactNode }) {
+  return (
+    <View layout={{ marginTop: 12 }}>
+      <Text color="#3d9bff" fontSize={12} layout={{ marginLeft: 16, marginBottom: 4 }}>{title}</Text>
+      <View layout={{ marginLeft: left }}>{children}</View>
+    </View>
+  )
+}
+
+export function TextClipRepro() {
+  const insets = useSafeAreaInsets()
+  return (
+    <View layout={{ flex: 1, paddingTop: insets.top }} style={{ background: '#000000' }}>
+      <ScrollView layout={{ flex: 1 }}>
+        <ScrollViewContent layout={{ paddingBottom: 64, paddingTop: 8 }}>
+          {[16, 20, 20.5, 21].map((left) => (
+            <Group key={left} title={`left ${left}dp = ${left * DENSITY}px, uppercase semibold 13`} left={left}>
+              {WORDS.map((word) => <Probe key={word} text={word} />)}
+            </Group>
+          ))}
+          <Group title="left 20dp, Title case semibold" left={20}>
+            {WORDS.map((word) => <Probe key={word} text={word[0] + word.slice(1).toLowerCase()} />)}
+          </Group>
+          <Group title="left 20dp, uppercase regular" left={20}>
+            {WORDS.map((word) => <Probe key={word} text={word} weight="regular" />)}
+          </Group>
+          <Group title="left 20dp, uppercase semibold, height 40 (wrap shows)" left={20}>
+            {WORDS.map((word) => <Probe key={word} text={word} height={40} />)}
+          </Group>
+          <Group title="left 20dp, uppercase semibold, numberOfLines 1" left={20}>
+            {WORDS.map((word) => <Probe key={word} text={word} lines={1} />)}
+          </Group>
+        </ScrollViewContent>
+      </ScrollView>
+    </View>
   )
 }
 ```
 
 Run it on a 420 dpi Android device (Pixel 7a, or an emulator with `hw.lcd.density = 420`).
-Compare the 20 dp group with the other groups. A label with `layout={{ height: 40 }}` shows the
-lost glyphs on a second line. `letterSpacing` and `textTransform` are not `Text` props, so they
+Compare the 20 dp group with the other groups. The expected result: some labels at 20 dp lose
+their last glyph and show a frame 1 px narrower than the same word at 16 or 21 dp. With
+`height: 40` the lost glyphs show on a second line. With `numberOfLines: 1` the label shows an
+ellipsis. `letterSpacing` and `textTransform` are not `Text` props, so they
 cannot be the cause. Our app applies `toUpperCase()` in JavaScript, so the native view measures
 the same string that it draws.
 
@@ -88,13 +154,25 @@ Screenshot (Pixel 7a, release build, 0.2.0):
 
 ## Possible fixes
 
-- Starlight: for a node with a measure function, ceil the rounded right edge (as Yoga does for
-  text), or round the size on its own instead of as `round(right) - round(left)`.
+- Starlight: for a node with a measure function, floor the left edge and ceil a fractional width,
+  as Yoga does for text nodes.
 - Renderer: in `textMeasure`, return a width a little above `measuredWidth / density`, so that
   the right edge never rounds below the measured pixel width.
 
 ## Open items before posting
 
-- The on-device run of the repro screen (frame widths × 2.625 next to each label) is not done
-  yet. The device was busy. Add its screenshot and the numbers.
-- Confirm on 0.2.1 on the Pixel 7a.
+- Run the repro screen on the Pixel 7a. Add its screenshot and the frame numbers. It was not run
+  because the device was busy.
+- Confirm the result on 0.2.1 on the Pixel 7a. That 0.2.1 behaves the same is inferred only from
+  the package diff.
+- Only 2 of the 3 visible headers clip, but the simulation loses a pixel for about 7% of widths.
+  Two out of three is possible, but the device numbers must show that "SOURCE" and "METHODS"
+  have widths in the lost list. If they do not, the model of the float path is wrong.
+
+## Separate note for the same upstream (CLI 0.2.1)
+
+`generateModules` now hashes `**/*.{ts,tsx}` under the module directory and skips only the
+top-level `node_modules/` and `nitrogen/`. It does not read `ignorePaths` in `nitro.json`. Our
+module is the repository root, and the example app is in `example/`, so every edit in
+`example/src` changes the module fingerprint and runs Nitrogen again for the module. The output
+is the same, so this costs only time (about 0.3 s per prepare) and may touch generated files.
