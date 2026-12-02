@@ -6,7 +6,7 @@
   "packages": {
     ".": {
       "package-name": "nitro-ui-lottie",
-      "exclude-paths": ["example", "docs", ".github", "bun.lock"]
+      "exclude-paths": ["example", "docs", ".github"]
     }
   }
 }
