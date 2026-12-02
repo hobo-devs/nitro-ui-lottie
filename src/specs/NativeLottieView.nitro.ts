@@ -69,7 +69,8 @@ export * from '#nitro/NativeLottieView'
  *   does not queue `play()` until a window, so this deferral is ours on both platforms.
  * - Window exit pauses a run in flight at its frame, without `onAnimationFinish`; window entry
  *   continues it once, from that frame. This result is required; the mechanism is per platform.
- *   Android uses `LottieDrawable` visibility (ADR 0016). iOS pauses explicitly on exit and
+ *   Android uses `LottieDrawable` visibility, and on exit hides a drawable that is still visible
+ *   (a view removed under a hidden parent) (ADR 0016). iOS pauses explicitly on exit and
  *   continues from an observer view on entry, because lottie-ios's own restore jumped the frame
  *   when a setter ran after it (ADR 0017). A run suspended by window exit is still in flight:
  *   `play()`, `pause()` and `reset()` on it send `onAnimationFinish(true)` and cancel its
