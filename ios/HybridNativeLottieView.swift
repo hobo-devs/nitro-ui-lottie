@@ -212,15 +212,29 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
       if let source {
         load(source)
       }
-    } else if animationView.animation != nil {
+    } else {
       applyLoopAndSpeed()
       if autoPlay && (progressChanged || autoPlayTurnedOn) {
-        requestAutoPlay()
+        // Without a composition there is nothing to start; a composition that loads later
+        // requests its own start.
+        if animationView.animation != nil {
+          requestAutoPlay()
+        }
       } else if progressChanged {
-        // Seeking ends a run in flight. It is a prop change, so it sends no finish.
-        run = nil
-        animationView.currentProgress = AnimationProgressTime(progress)
+        seek()
       }
+    }
+  }
+
+  /// Ends a run in flight (also one suspended by window exit) and drops a pending start, without
+  /// a finish, because it is a prop change. Then parks at `progress`; a composition that is not
+  /// loaded yet loads there.
+  private func seek() {
+    run = nil
+    pendingStart = nil
+    if animationView.animation != nil {
+      // Also drops Lottie's saved context of a suspended run.
+      animationView.currentProgress = AnimationProgressTime(progress)
     }
   }
 
