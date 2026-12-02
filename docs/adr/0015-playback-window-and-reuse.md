@@ -2,8 +2,9 @@
 
 ## Status
 
-Accepted. Amended after the code review: `recyclingKey` for list rows with the same source, and
-the rules for seeks, `reset()` and `resume()` with a stored or pending range.
+Accepted. Amended after the code review: `recyclingKey` for list rows with the same source,
+the rules for seeks, `reset()` and `resume()` with a stored or pending range, and the window exit
+and entry mechanism, which is now per platform (ADR 0016, ADR 0017).
 
 ## Context
 
@@ -21,8 +22,9 @@ check alone does not explain it: `CoreAnimationLayer.isAnimationPlaying` reports
 pending configuration. Phase 1 also restarts `autoPlay` on every commit where the view is not
 playing. Two start paths make this class of bug possible, so we remove one.
 
-**Window exit and entry.** Both libraries are expected to pause a run when the view leaves the
-window and resume it when the view comes back, without a completion or end event:
+**Window exit and entry.** We expected both libraries to pause a run when the view leaves the
+window and resume it when the view comes back, without a completion or end event. This holds on
+Android. On iOS it did not hold (ADR 0017):
 
 - iOS: with `backgroundBehavior = .pauseAndRestore`, `animationMovedToWindow()` calls
   `updateAnimationForBackgroundState()`, which sets `ignoreDelegate`, removes the animation and
@@ -85,8 +87,8 @@ function:
   entry, or after a composition loads (end of `applyCompositionDependent()`).
 - `pause()`, `reset()`, a source change (also a `recyclingKey` change) and a seek with `autoPlay`
   `false` clear `pendingStart`.
-- Window entry runs `pendingStart` and nothing else. There is no separate `autoPlay` check on
-  window entry.
+- Window entry runs `pendingStart` and continues a run suspended by window exit (below); it
+  starts nothing else. There is no separate `autoPlay` check on window entry.
 
 "In a window" is `view.window != nil` on iOS (the container) and
 `animationView.isAttachedToWindow` on Android.
@@ -110,14 +112,20 @@ end (`play(fromProgress:toProgress: 1)`), so it looped only that part. The maint
 this as an intended breaking change.
 
 **Window exit and entry.** On exit a run in flight pauses at its frame, with no
-`onAnimationFinish`. On entry it continues. This is the required result. The expected mechanism is
-the library (iOS keeps `backgroundBehavior = .pauseAndRestore`). Each native agent verifies it,
-and adds explicit code on exit and entry only if the library does not do it.
+`onAnimationFinish`. On entry it continues once, from that frame. This is the required result.
+The mechanism is per platform:
+
+- Android: the library. `LottieDrawable` visibility pauses and resumes the animator (ADR 0016).
+- iOS: explicit code. On exit the view pauses the run and marks it suspended. A hidden observer
+  view, added after the `LottieAnimationView`, continues it once on entry. Lottie's own
+  `.pauseAndRestore` restore, followed by a `loopMode` or `animationSpeed` setter, restarted the
+  run at frame 0 or the end frame, and the app's return to the foreground played a suspended run
+  off-window (ADR 0017).
 
 A run suspended by window exit is still in flight. `play()`, `pause()` and `reset()` on it send
-`onAnimationFinish(true)` and cancel the library's restore. Lottie does not call its completion
-for a suspended run (iOS sets `ignoreDelegate`), so native code tracks the run in flight itself
-and does not depend on the library's completion for an interrupted run.
+`onAnimationFinish(true)` and cancel its continuation on entry. The library does not report a
+suspended run through its completion, so native code tracks the run in flight itself and does
+not depend on the library's completion for a suspended or interrupted run.
 
 **`play(startFrame, endFrame)`.** Both frames, or neither.
 
@@ -137,7 +145,7 @@ and does not depend on the library's completion for an interrupted run.
 before the code review; Android is changed to match.
 
 - A `progress` change with `autoPlay` `false` is a seek. It ends a run in flight without
-  `onAnimationFinish` (also a run suspended by window exit, whose restore it cancels), clears
+  `onAnimationFinish` (also a run suspended by window exit, which then does not continue), clears
   `pendingStart`, and parks at `progress`. It does this also when no composition is loaded yet;
   the composition then loads at `progress`. With `autoPlay` `true` a `progress` change requests a
   start instead (see `autoPlay` above).

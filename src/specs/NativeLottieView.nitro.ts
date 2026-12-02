@@ -63,18 +63,20 @@ export * from '#nitro/NativeLottieView'
  *   one. A replaced start emits nothing. When a composition loads with an explicit start pending, that
  *   start runs and `autoPlay` requests nothing. `pendingStart` runs
  *   and is cleared on window entry or after a composition loads, at the first moment both
- *   conditions are true. Window entry runs `pendingStart` and nothing else. `pause()`, `reset()`,
+ *   conditions are true. Window entry starts nothing but `pendingStart` and a run suspended by
+ *   window exit (below). `pause()`, `reset()`,
  *   a source change (also a `recyclingKey` change) and a seek (below) clear it. lottie-ios 4.6.0
  *   does not queue `play()` until a window, so this deferral is ours on both platforms.
  * - Window exit pauses a run in flight at its frame, without `onAnimationFinish`; window entry
- *   continues it. This result is required. The expected mechanism is the library (iOS
- *   `backgroundBehavior = .pauseAndRestore`, Android `LottieDrawable` visibility); verify it, and
- *   add explicit code only if it does not hold. A run suspended by window exit is still in flight:
- *   `play()`, `pause()` and `reset()` on it send `onAnimationFinish(true)` and cancel the library's
- *   restore. Track the run in flight yourself; the library does not call its completion for a
- *   suspended run.
+ *   continues it once, from that frame. This result is required; the mechanism is per platform.
+ *   Android uses `LottieDrawable` visibility (ADR 0016). iOS pauses explicitly on exit and
+ *   continues from an observer view on entry, because lottie-ios's own restore jumped the frame
+ *   when a setter ran after it (ADR 0017). A run suspended by window exit is still in flight:
+ *   `play()`, `pause()` and `reset()` on it send `onAnimationFinish(true)` and cancel its
+ *   continuation on entry. Track the run in flight yourself; do not depend on the library's
+ *   completion for a suspended run.
  * - Seek. A `progress` change while `autoPlay` is `false` ends a run in flight without
- *   `onAnimationFinish` (also a run suspended by window exit, whose restore it cancels), clears
+ *   `onAnimationFinish` (also a run suspended by window exit, which then does not continue), clears
  *   `pendingStart`, and parks at `progress`. It does this also when no composition is loaded yet;
  *   the composition then loads at `progress`. With `autoPlay` `true`, a `progress` change requests
  *   a start instead (see `autoPlay`).
