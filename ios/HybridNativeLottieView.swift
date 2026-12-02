@@ -68,6 +68,10 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     pendingStart = nil
     run = nil
     animationView.animation = nil
+    view.onEnterWindow = nil
+    onAnimationFinish = nil
+    onAnimationFailure = nil
+    onAnimationLoaded = nil
   }
 
   // MARK: Props (stored; applied in afterUpdate)
