@@ -121,7 +121,8 @@ this as an intended breaking change.
 
 **Window exit and entry.** On exit a run in flight pauses at its frame, with no
 `onAnimationFinish`. On entry it continues once, from that frame. It never rewinds, also near or
-at the run's end: a run at its end then ends. This is the required result.
+at the run's end: a run at its end then ends with `onAnimationFinish(false)`, a natural end. This
+is the required result.
 The mechanism is per platform:
 
 - Android: the library. `LottieDrawable` visibility pauses and resumes the animator. On exit the
