@@ -185,7 +185,12 @@ name`) before we call it, so the debug counters see a hit as a hit. With
 - `colorFilters`: `ColorValueProvider` with the `0xRRGGBBAA` color on `"<keypath>.**.Color"`;
   an empty keypath gives `"**.Color"`, and `"**"` or a keypath that ends in `".**"` gives
   `"<keypath>.Color"`. The prop is resolved once per change; a color that is not an integer in
-  `UInt32` range (`NaN`) reports `onAnimationFailure` once per change. The providers are
+  `UInt32` range (`NaN`) reports `onAnimationFailure` once per change. So does a keypath that
+  contains a line break (any character in `CharacterSet.newlines`), and the entry is skipped.
+  Lottie's `AnimationKeypath.matches` builds a regular expression from the keypath, and its `.`
+  does not match line terminators, so `**.Color` would not remove that provider, and it would
+  stay on the view across cell reuse. We reject instead of removing by exact keypath, because
+  that regular expression also breaks on names such as `Shape (1)`. The providers are
   installed only while a composition is loaded: after each load, on a change while loaded, and
   again after a render mode change (for a fixed order). They are removed before the composition
   is cleared. One `removeValueProvider(for: "**.Color")` removes them all, because every one
