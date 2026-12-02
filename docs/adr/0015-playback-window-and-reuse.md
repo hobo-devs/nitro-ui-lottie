@@ -4,7 +4,8 @@
 
 Accepted. Amended after the code review: `recyclingKey` for list rows with the same source,
 the rules for seeks, `reset()` and `resume()` with a stored or pending range, and the window exit
-and entry mechanism, which is now per platform (ADR 0016, ADR 0017).
+and entry mechanism, which is now per platform (ADR 0016, ADR 0017). Amended again: hidden
+navigation screens.
 
 ## Context
 
@@ -139,6 +140,25 @@ A run suspended by window exit is still in flight. `play()`, `pause()` and `rese
 start end it without a finish. The library does not report a
 suspended run through its completion, so native code tracks the run in flight itself and does
 not depend on the library's completion for a suspended or interrupted run.
+
+**Hidden screens.** A screen that `nitro-ui-navigation` hides (a tab switch or a stack push) gets
+no special handling. Only "in a window" counts; the view has no visibility check. There
+is no reliable cross-platform signal for "hidden by navigation", and a visibility check would add
+a second start-deferral path on both platforms for a small gain. What happens depends on what
+each platform's navigation does with the hidden view:
+
+- Android: the view stays attached (ADR 0016), so it is in a window. A run in flight keeps its
+  state, `play()`, `autoPlay` and `resume()` start at once and do not wait, and `pause()`
+  interrupts the run as usual. Lottie stops drawing the hidden view through
+  `onVisibilityAggregated(false)`.
+- iOS: `UITabBarController` and `UINavigationController` remove the hidden screen's view from the
+  window, so a tab switch or a push is a window exit and the rules above apply. Checked on the
+  iOS 27.2 simulator with the debug counters (ADR 0018): with the Playground tab's looping
+  `autoPlay` view and a temporary looping `autoPlay` view added for this check to the Performance
+  tab's first screen, the pushed churn screen showed 2 views alive, 0 in a window and 0 playing.
+
+A real window exit, such as a native `List` row scrolled out of view or an unmount, follows the
+window exit and entry rules on both platforms.
 
 **`play(startFrame, endFrame)`.** Both frames, or neither.
 

@@ -51,7 +51,8 @@ not window exit: a tab switch and a stack push in `nitro-ui-navigation` hide the
 the view attached (checked with temporary attach and detach logs). Lottie pauses the hidden
 drawable through `onVisibilityAggregated(false)`, but `isAttachedToWindow` stays `true`, so for the
 start path the view is still in a window: a start runs at once and `pause()` interrupts it. A list
-row scrolled out of a native `List` is detached; the re-review checks used that.
+row scrolled out of a native `List` is detached; the re-review checks used that. ADR 0015
+("Hidden screens") keeps this rule; on iOS a hidden screen is a window exit.
 
 - `View.dispatchDetachedFromWindow()` calls `onVisibilityAggregated(false)` only when the view is
   shown at that moment. A view removed under a hidden ancestor keeps a visible drawable, and its
