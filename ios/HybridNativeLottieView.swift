@@ -164,10 +164,15 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   private var imageProviderReplaced = false
 
   func afterUpdate() {
+    // Lottie's setter lays the view out again, so set it only when it changes.
+    let contentMode: UIView.ContentMode
     switch resizeMode {
-    case .cover: animationView.contentMode = .scaleAspectFill
-    case .contain: animationView.contentMode = .scaleAspectFit
-    case .center: animationView.contentMode = .center
+    case .cover: contentMode = .scaleAspectFill
+    case .contain: contentMode = .scaleAspectFit
+    case .center: contentMode = .center
+    }
+    if animationView.contentMode != contentMode {
+      animationView.contentMode = contentMode
     }
 
     let source = pendingSource()
