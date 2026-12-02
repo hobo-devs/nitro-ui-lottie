@@ -104,7 +104,14 @@ function:
    `progress` restarts `autoPlay` on the next commit after `reset()`.)
 
 A commit that changes nothing of this does not restart a run that ended, was paused or was reset.
-Window entry does not either. `true -> false` does not stop playback. This differs from v8, which
+Window entry does not either. `true -> false` does not stop playback.
+
+An `autoPlay` start that is not dropped for a pending explicit start replaces the run in flight
+without `onAnimationFinish`, as a seek does. When the start must wait for a window, the run in
+flight (also one suspended by window exit) ends at once: it does not continue on window entry,
+`pause()` and `reset()` send nothing for it, and `resume()` is not ignored. Before, Android kept
+such a run in flight while the start waited, so `pause()` sent `onAnimationFinish(true)` and
+`resume()` did nothing, while iOS ended it. This differs from v8, which
 restarted a finished non-looping run on every commit.
 
 An `autoPlay` start seeks to `progress`, then plays the whole composition. With `loop`, every
@@ -126,7 +133,8 @@ The mechanism is per platform:
   off-window (ADR 0017).
 
 A run suspended by window exit is still in flight. `play()`, `pause()` and `reset()` on it send
-`onAnimationFinish(true)` and cancel its continuation on entry. The library does not report a
+`onAnimationFinish(true)` and cancel its continuation on entry. A seek and an accepted `autoPlay`
+start end it without a finish. The library does not report a
 suspended run through its completion, so native code tracks the run in flight itself and does
 not depend on the library's completion for a suspended or interrupted run.
 
