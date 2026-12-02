@@ -353,6 +353,35 @@ status bar is cropped. The grid HUD shows 46 views playing that are not visible:
 grid's `ScrollView` below its visible area and in the window, which the rules allow (only list
 cells and the window count).
 
+### After the nested-list fix and NitroUI 0.2.1 (2026-12-02)
+
+The same phone and build steps, with the library observing every list-cell ancestor (`18e44a3`)
+and NitroUI 0.2.1 from `main`. Each run is a newly launched app.
+
+| Check | Result |
+| --- | --- |
+| Recycled list, release (3 runs) | 59.9 · 1 · 36% in each run; bind 2.00 / 3.63, 2.09 / 3.97, 2.10 / 3.92 ms; stale 0, 0, 0; same-source rebinds replayed 46/46, 47/47, 48/48 |
+| Recycled list, counters (3 runs) | stale 0, 0, 0; replayed 43/43, 47/47, 41/41; off-screen max scrolling / 1 s after: 1 / 0 in each run |
+| Plan `all`, release (1 run) | Every pass criterion passes. Each value is within the spread of the table above: for example cache off 59.0 · 9 · 42%, bind 7.39 ms; churn 258 ms per cycle; render modes busy 3 / 4 / 36% |
+| Nested lists, counters (3 runs) | 0 views in a hidden cell played, at rest or while scrolling. The raw counter read 3 in 15, 10 and 10 of 29 rest samples; every one was an edge row (below) |
+| Nested lists, before `18e44a3` (control, 1 run) | 3 in 29 of 29 rest samples, each in a hidden outer cell |
+
+The bind is about 0.1 ms longer than in the "After" column above (2.00 to 2.10 against 1.94 to
+2.00 ms), and busy time and frames are the same. Both NitroUI and the library changed, so we did
+not find which one caused it.
+
+**Nested lists.** A temporary screen (not committed) had a vertical `List` of 200 rows, each with
+a horizontal `List` of 3 `LottieView`s, and the auto-run scrolled it in 5 bursts of 2 s, reading
+the counters every 0.5 s at rest. The build had the counters on and temporary logging of the cell
+ancestors of each view that played but was not visible. In the 3 runs every logged view was in an
+outer cell that was shown, had an index path and was in `visibleCells`. The cell overlapped the
+list by 0.3 to 16 pt, and the view, which starts 16 pt inside the row, did not. This is the
+visible edge row of the recycled list; the rules count cells, not pixels. The control build, with
+the library before `18e44a3`, logged views in hidden outer cells, so the logging finds a pooled
+player when there is one. The single "3" on the simulator was likely the same edge row (not
+checked). Screenshot: `docs/screenshots/iphone12pro-nested-list.png` (counters-on build); its HUD
+shows 3 because a row at the edge of the list overlaps it.
+
 ### Findings on the iPhone
 
 - **Pass criteria.** All pass. Recycled list: 0 stale events, 45 of 45 same-source rebinds
