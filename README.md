@@ -131,6 +131,9 @@ is parsed or fetched again and the cell is empty until it loads.
   `autoPlay` each time.
 - `resume()` while a run is in flight (also one paused because the view left the window) does
   nothing and sends no event.
+- A screen hidden by a tab switch or a stack push counts as off-window on iOS only. On iOS the
+  run pauses and `play()` waits until the screen shows again; on Android the view stays in its
+  window, so `play()` starts at once and `pause()` works as usual.
 
 ## Example app
 

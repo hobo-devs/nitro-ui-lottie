@@ -78,6 +78,12 @@ export * from '#nitro/NativeLottieView'
  *   continuation on entry. An accepted `autoPlay` start ends it without a finish (see `autoPlay`).
  *   Track the run in flight yourself; do not depend on the library's
  *   completion for a suspended run.
+ * - Hidden screens. The view has no visibility check: only "in a window" counts. On Android a tab
+ *   switch or stack push in `nitro-ui-navigation` keeps the view attached, so it is not a window
+ *   exit: a run keeps its state, `play()`, `autoPlay` and `resume()` start at once, and `pause()`
+ *   interrupts normally. On iOS
+ *   `UITabBarController` and `UINavigationController` take the hidden view out of the window, so
+ *   the window exit and entry rules apply (ADR 0015).
  * - Seek. A `progress` change while `autoPlay` is `false` ends a run in flight without
  *   `onAnimationFinish` (also a run suspended by window exit, which then does not continue), clears
  *   `pendingStart`, and parks at `progress`. It does this also when no composition is loaded yet;
