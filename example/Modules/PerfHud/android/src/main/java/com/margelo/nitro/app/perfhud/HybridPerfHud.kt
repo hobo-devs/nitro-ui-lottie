@@ -243,6 +243,10 @@ class HybridPerfHud : HybridPerfHudSpec() {
   override val isAutoScrolling: Boolean
     get() = PerfMonitor.isAutoScrolling
 
+  // Unattended runs are iOS only: the Android device tools can drive the app.
+  override val autoRunPlan: String?
+    get() = null
+
   override fun start() {
     started++
     PerfMonitor.start()

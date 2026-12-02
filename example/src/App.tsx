@@ -5,6 +5,7 @@ import homeIcon from './assets/icons/home.svg'
 import { Churn } from './perf/Churn'
 import { GridStress } from './perf/GridStress'
 import { ListTest } from './perf/ListTest'
+import { autoRunPlan } from './perf/autoRun'
 import { PerfHome, type PerfRoutes } from './perf/PerfHome'
 import { PropStorm } from './perf/PropStorm'
 import { RenderModes } from './perf/RenderModes'
@@ -49,7 +50,7 @@ function PerformanceTab() {
 export function App() {
   return (
     <NavigationContainer>
-      <Tab.Navigator>
+      <Tab.Navigator initialRouteName={autoRunPlan === undefined ? 'PlaygroundTab' : 'PerformanceTab'}>
         <Tab.Screen name="PlaygroundTab" component={PlaygroundTab} options={{ title: 'Playground', tabBarIcon: Platform.select({ ios: { sfSymbol: 'play.rectangle' }, android: homeIcon }) }} />
         <Tab.Screen name="PerformanceTab" component={PerformanceTab} options={{ title: 'Performance', tabBarIcon: Platform.select({ ios: { sfSymbol: 'gauge.with.dots.needle.67percent' }, android: exploreIcon }) }} />
       </Tab.Navigator>

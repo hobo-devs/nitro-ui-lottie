@@ -20,6 +20,7 @@ import {
   type ResultRow,
   type RunResult,
 } from './harness'
+import { useAutoRun } from './autoRun'
 
 type Kind = 'json' | 'url' | 'broken'
 type RowSource = { name: string; kind: Kind; source: LottieSource }
@@ -270,6 +271,10 @@ export function ListTest({ mode }: { mode: 'recycle' | 'cache' }) {
       return next
     },
   })
+
+  useAutoRun(mode === 'recycle' ? 'RecycledList' : 'CacheList', mode === 'recycle'
+    ? { lottie: { set: () => setWithLottie(true), run }, control: { set: () => setWithLottie(false), run } }
+    : { on: { set: () => setCache(true), run }, off: { set: () => setCache(false), run } })
 
   // The tally changes without renders; show it twice a second.
   useLayoutEffect(() => {

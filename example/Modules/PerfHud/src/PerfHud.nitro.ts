@@ -69,4 +69,11 @@ export declare class PerfHud extends HybridObject {
   scrollListToTop(): boolean
   /** `true` while auto-scroll runs. It stops by itself at the end of the list. */
   readonly isAutoScrolling: boolean
+
+  /**
+   * The test plan of an unattended run: iOS reads the `-PerfAutoRun <plan>` launch argument, for a
+   * phone that the device tools cannot drive (ADR 0019). `undefined` when not set, and always on
+   * Android.
+   */
+  readonly autoRunPlan: string | undefined
 }
