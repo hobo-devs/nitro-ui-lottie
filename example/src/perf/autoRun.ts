@@ -6,7 +6,8 @@ import { wait } from './harness'
 /**
  * Unattended runs, for a phone that the device tools cannot drive (ADR 0019). Launch the app with
  * `-PerfAutoRun <plan>`; the app opens the Performance tab, runs each step and logs its
- * `[perf-result]` line, then `[perf-auto] done`. A plan is `all` or a comma-separated list of steps.
+ * `[perf-result]` line, then `[perf-auto] done`. The last test's screen stays open. A plan is
+ * `all` or a comma-separated list of steps.
  */
 type TestRoute = Exclude<keyof PerfRoutes, 'PerfHome'>
 
@@ -62,7 +63,7 @@ export function useAutoRun(route: TestRoute, variants: Record<string, Variant>) 
   }, [route])
 }
 
-/** Runs the launch plan once. Each step opens its screen, runs, and goes back. */
+/** Runs the launch plan once. Each step opens its screen, runs, and goes back, except the last. */
 export async function runAutoPlan(navigation: { push: (route: TestRoute) => void; goBack: () => void }) {
   if (autoRunPlan === undefined || started) return
   started = true
@@ -83,8 +84,11 @@ export async function runAutoPlan(navigation: { push: (route: TestRoute) => void
       await runner(variant)
       index += 1
     }
-    navigation.goBack()
-    await wait(2000)
+    // The last screen stays open, so its result can be captured.
+    if (index < plan.length) {
+      navigation.goBack()
+      await wait(2000)
+    }
   }
   console.log('[perf-auto] done')
 }
