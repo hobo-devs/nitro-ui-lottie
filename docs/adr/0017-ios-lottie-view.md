@@ -21,6 +21,32 @@ completion. So the completion of a suspended run never reports an interruption.
 `didSet`, also when the value does not change. That also adds a suspended run's saved context
 again, so the run plays off-screen.
 
+**Frame reads before a display.** `updateInFlightAnimation()` reads `realtimeAnimationFrame`,
+which comes from the presentation layer while an animation is playing. Between a `play()` (or a
+restore) and the next `display()`, that frame is 0 or the end frame. So a `loopMode` or
+`animationSpeed` change right after Lottie's window-entry restore restarted the run there. Checked
+on the simulator with the old code: a looping run whose `speed` changed off-window was at frame
+179 on entry and at frame 0.6 0.1 s later.
+
+**App foreground.** `animationWillEnterForeground` calls the same restore with no window check.
+With the old code, a run suspended by window exit played off-screen after the app came back to
+the foreground (`isAnimationPlaying` was `true` with `window == nil`).
+
+**Window move order.** On the iOS 27.2 simulator, UIKit calls `didMoveToWindow` on the subviews
+in order and then on the superview, so the container's own callback already ran after Lottie's.
+Mounting with `progress` 0.5 and `autoPlay`, and `resume()` of a paused range off-window, worked
+with the old code. We do not depend on this order (see below).
+
+**Value providers.** `setValueProvider` and `removeValueProvider` return at once while no
+composition is loaded, before they change the view's `valueProviders`. That list survives
+`animation = nil`, and the next composition gets all of it. `removeValueProvider` matches the
+stored keypaths as regular expressions, so a keypath such as `Shape (1).**.Color` does not remove
+itself. The main-thread engine matches no keypath with two `**` in a row. `textProvider` is
+stored on the view and given to each new layer, so text filters do not have this problem.
+
+**dotLottie temporary files.** `DotLottieFile.loadedFrom(data:filename:)` unzips into
+`temporaryDirectory/<filename>` and removes that folder after a good load, not after a failure.
+
 **Where a run starts.** Both engines start `play(fromFrame:toFrame:)` and `play(completion:)` at
 `currentFrame` when it is inside the played range, and at the first frame of the range otherwise.
 
@@ -53,26 +79,42 @@ can call back into the view. Lottie's `completion(false)` is ignored. We do not 
 `isAnimationPlaying` for decisions. `pause()` and `reset()` stop Lottie and clear `pendingStart`
 before they send `true`, so a `play()` from the finish handler is not undone.
 
-**Window exit and entry** use the library mechanism. Checked on the simulator: a 15 s
-non-looping run that spent about 6 s on another tab ended 20.9 s after its start, on its frame
-when the tab came back, with no `onAnimationFinish` while away and one `false` at the end. Window
-entry runs `pendingStart` (and the render-mode restart below). A start that must wait calls
-`animationView.pause()`, which drops the saved context of a suspended run so that entry does not
-restore it.
+**Window exit and entry** use explicit code, because the library mechanism does not hold (see
+Context). `backgroundBehavior` stays `.pauseAndRestore`, for the app's background and foreground
+while the view is in a window. A zero-size, hidden observer view added after the
+`LottieAnimationView` reports window moves after Lottie has handled them. On exit, a run in flight
+is paused with `animationView.pause()`, which keeps the frame and drops Lottie's saved context, and
+is marked suspended. On entry, Lottie has nothing to restore; the observer continues the
+suspended run once with the same id (`play(completion:)` from the current frame, or the range
+without a seek), then runs `pendingStart`. Checked on the simulator with both engines: a run left
+off-window at frame 108.1 continued at 108.1 after an off-window `speed` change, and at 135.1
+after an off-window change to `SOFTWARE`; a seek off-window ended the run, and entry did not
+continue it; after the app's return to the foreground, the off-window view stayed paused.
 
 **Prop application.** `loopMode`, `animationSpeed`, `configuration`, `imageProvider`,
 `textProvider` and the color value providers are set only when their value changes. While a run
 is suspended off-window, `loop`, `speed` and `duration` changes wait for window entry. `progress`
 and `autoPlay` are compared with their values at the previous `afterUpdate()`, which is updated
-in every `afterUpdate()`, also with no composition.
+in every `afterUpdate()`, also with no composition. A suspended run has no Lottie context, so
+`loop`, `speed` and `duration` changes apply off-window at once. `contentMode` is set only when
+`resizeMode` changes, because its setter lays the view out again.
+
+**Seek.** A `progress` change with `autoPlay` `false` clears the run and `pendingStart` without a
+finish, also with no composition, and sets `currentProgress` when a composition is loaded. A
+composition that loads later is seeked to `progress` anyway.
 
 **Starts.**
 
 - `play()` and `resume()` with no range: `play(completion:)`, from the current frame.
 - `play(start, end)`: seek to `start`, then `play(fromFrame:toFrame:)`. Without the seek a run
   would start at the current frame when it is inside the range.
-- `resume()` after `play(start, end)`: the same range without the seek, so it continues from the
-  current frame.
+- `resume()` after `play(start, end)`: the same range. It continues from the current frame when
+  that frame is inside the range and not within half a frame of the range's end frame; otherwise
+  it seeks to the start frame first. Lottie's own rule differs at that edge between the engines
+  (Core Animation rounds the frame, the main-thread engine clamps it), so we decide. A finished
+  range run plays the range again, as on Android.
+- `resume()` with an explicit start pending keeps it unchanged, so a pending `play(start, end)`
+  keeps its seek. It replaces only a pending `autoPlay` start.
 - `autoPlay`: seek to `progress` (0 when `progress >= 1`), then `play(completion:)`, so a looping
   run loops the whole composition. v8 used `play(fromProgress:toProgress: 1)`, which loops only
   from `progress` to the end.
@@ -84,8 +126,7 @@ in every `afterUpdate()`, also with no composition.
   does not say this case; Android also keeps the run and sends nothing (ADR 0016).
 
 **Render mode.** A change keeps the frame (`realtimeAnimationFrame`) and continues the run in
-flight with the same id, without a finish. When the view has no window, the run continues on
-window entry.
+flight with the same id, without a finish. A suspended run continues on window entry.
 
 **Sources.**
 
@@ -95,6 +136,13 @@ window entry.
   and decode run on the session's queue; the result is applied with `DispatchQueue.main.async`
   only while its `loadGeneration` is current. A failure message names the URL and gives the
   transport error, the HTTP status or the decode error. A source change cancels the task.
+- `recyclingKey` is compared with its value at the previous `afterUpdate()`. A change takes the
+  source-change path, so the same source is cleared and loaded again (synchronously on a cache
+  hit), with `onAnimationLoaded` and an `autoPlay` start. A source and key change in one commit
+  load once.
+- A dotLottie archive is unzipped under a new UUID name for each load, because a name from the
+  URL can be empty (the whole temporary directory) or shared by two loads. A failed load's files
+  are removed.
 - A dotLottie result is loaded with `loadAnimation(from:)`. A file with no animation reports
   `onAnimationFailure`. Because the archive can replace the image provider, the next non-dotLottie
   source sets the `imageAssetsFolder` provider again.
@@ -109,21 +157,28 @@ window entry.
 | dotLottie | `DotLottieCache.sharedCache` | the resolved URL |
 
 The key spaces do not overlap: JSON starts with `{`, names with `/`, URLs with a scheme. A hit is
-applied synchronously in `afterUpdate()`. Android caches URLs by URL too (ADR 0016). With
+applied synchronously in `afterUpdate()`. Android caches URLs by URL too (ADR 0016). For a
+name, we read the cache with the key `LottieAnimation.named` uses (`Bundle.main.bundlePath + "/" +
+name`) before we call it, so the debug counters see a hit as a hit. With
 `cacheComposition: false`, nothing is read from or written to a cache.
 
 **Filters.**
 
-- `colorFilters`: `ColorValueProvider` on `"<keypath>.**.Color"` with the `0xRRGGBBAA` color. A
-  change removes all installed providers first, so an empty array clears them. A color that is not
-  an integer in `UInt32` range (`NaN`) reports `onAnimationFailure` once per change. Value
-  providers belong to the view, so they apply to every later composition.
+- `colorFilters`: `ColorValueProvider` with the `0xRRGGBBAA` color on `"<keypath>.**.Color"`;
+  an empty keypath gives `"**.Color"`, and `"**"` or a keypath that ends in `".**"` gives
+  `"<keypath>.Color"`. The prop is resolved once per change; a color that is not an integer in
+  `UInt32` range (`NaN`) reports `onAnimationFailure` once per change. The providers are
+  installed only while a composition is loaded: after each load, on a change while loaded, and
+  again after a render mode change (for a fixed order). They are removed before the composition
+  is cleared. One `removeValueProvider(for: "**.Color")` removes them all, because every one
+  ends in `Color`.
 - `textFiltersIOS`: `DictionaryTextProvider` keyed by keypath; an empty array sets
   `DefaultTextProvider`.
 - The `*Android` props are stored and ignored.
 
 **Lifetime.** Every closure captures the view weakly. `deinit` and `dispose()` cancel the URL task.
-`dispose()` also increases `loadGeneration` and removes the composition. The renderer does not
+`dispose()` also increases `loadGeneration`, removes the composition, and sets the three callbacks
+and the window hook to `nil`. The renderer does not
 call `dispose()` yet (`detachDeletedInstance` has it commented out).
 
 ## Consequences
