@@ -250,6 +250,12 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
         fail("Unable to parse the Lottie JSON source: \(error)")
       }
     case .name(let name):
+      // The key `LottieAnimation.named` uses for the main bundle with no subdirectory.
+      if let animation = cache?.animation(forKey: Bundle.main.bundlePath + "/" + name) {
+        LottieDebugCounters.count(&LottieDebugCounters.cacheHits)
+        show(animation)
+        return
+      }
       let named = LottieDebugCounters.timeMainThreadLoad { LottieAnimation.named(name, bundle: .main, animationCache: cache) }
       guard let animation = named else {
         fail("Unable to find the Lottie animation named \"\(name)\" in the main bundle")
