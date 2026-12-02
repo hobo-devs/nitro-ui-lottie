@@ -3,8 +3,9 @@ name: Publish
 # Publishes nitro-ui-lottie to npm through trusted publishing (OIDC).
 # Trusted publishing adds provenance automatically. No token or approval step.
 #
-# - Push to main: publishes a preview build `<version>-preview.<run>.<sha>` on the `preview` tag.
-# - Manual run: publishes a preview build, or the version in package.json on `latest`.
+# - Push to main: publishes a preview build `<version>-preview.<run>.g<sha7>` on the `preview` tag.
+# - Manual run on main: publishes a preview build, or the version in package.json on `latest`.
+#   A manual run on another branch skips the job.
 
 on:
   push:
@@ -29,25 +30,32 @@ concurrency:
   group: publish-${{ github.ref }}
   cancel-in-progress: false
 
-permissions:
-  contents: read
-  id-token: write # npm trusted publishing and provenance
+permissions: {}
 
 jobs:
   publish:
+    # Publish only from main, also for manual runs.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing and provenance
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
+      # This job can mint an OIDC token, so do not restore a shared cache.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5
+          no-cache: true
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-          # This job can mint an OIDC token, so do not restore a shared cache.
           package-manager-cache: false
 
       # Trusted publishing needs npm 11.5.1 or later.
@@ -70,7 +78,9 @@ jobs:
         run: |
           base=$(node -p "require('./package.json').version")
           if [ "$CHANNEL" = "preview" ]; then
-            version="${base}-preview.${GITHUB_RUN_NUMBER}.${GITHUB_SHA::7}"
+            # The "g" prefix keeps the identifier alphanumeric. A short SHA of only digits
+            # with a leading zero is not valid semver.
+            version="${base}-preview.${GITHUB_RUN_NUMBER}.g${GITHUB_SHA::7}"
             npm version "$version" --no-git-tag-version
           else
             version="$base"
@@ -86,15 +96,20 @@ jobs:
         run: npm pack --dry-run
 
       - name: Publish to npm
-        run: npm publish --tag ${{ steps.version.outputs.tag }} --access public
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: npm publish --tag "$TAG" --access public
 
       - name: Summary
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           {
-            echo "Published \`nitro-ui-lottie@${{ steps.version.outputs.version }}\` on tag \`${{ steps.version.outputs.tag }}\`."
+            echo "Published \`nitro-ui-lottie@${VERSION}\` on tag \`${TAG}\`."
             echo
             echo "Install it with:"
             echo '```sh'
-            echo "bun add nitro-ui-lottie@${{ steps.version.outputs.tag }}"
+            echo "bun add nitro-ui-lottie@${TAG}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
