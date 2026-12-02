@@ -3,7 +3,8 @@
 ## Status
 
 Accepted. ADR 0015 replaces the per-component serialization with a module-level `WeakMap` per
-animation object, so two views with the same object serialize it once.
+animation object, so two views with the same object serialize it once. Amended after the code
+review: the dotLottie test checks only the URL path, not the whole string.
 
 ## Context
 
@@ -25,9 +26,20 @@ time.
 | `source` | Native prop |
 | --- | --- |
 | string | `sourceName` (iOS main bundle, Android `assets/`) |
-| `{ uri }` that contains `.lottie` | `sourceDotLottieURI` (substring test, kept from v7) |
+| `{ uri }` whose path ends in `.lottie` | `sourceDotLottieURI` |
 | other `{ uri }` | `sourceURL` |
 | animation object | `sourceJson`, from `JSON.stringify` |
+
+The dotLottie test (`isDotLottieURI`) removes the query and the fragment, then the
+`scheme://authority` part when there is one, and checks that the rest ends in `.lottie`, ignoring
+case. Scheme-less paths such as `bundled_star.lottie` work. It uses string parsing, not `URL`,
+because a scheme-less path is not a valid URL.
+
+v7 and v8 used `uri.includes('.lottie')`. That also matches host names, for example
+`https://assets5.lottiefiles.com/packages/x.json`, so a JSON URL went to the dotLottie loader and
+failed on iOS. It also matched query values and folder names (`?file=a.lottie`,
+`/a.lottie/b.json`). This is a breaking change from v7 and v8: a dotLottie URL whose path does not
+end in `.lottie` now loads as JSON.
 
 The result is memoized with `useMemo` on `source`. So each component serializes a given object
 once, and again only when the `source` identity changes. This is not a global cache: two views
