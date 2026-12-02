@@ -3,7 +3,6 @@ package com.margelo.nitro.app.perfhud
 import android.os.Build
 import android.os.Debug
 import android.os.Looper
-import android.os.SystemClock
 import android.util.Printer
 import android.view.Choreographer
 import android.view.View
@@ -44,7 +43,10 @@ private class FrameWindow(val startNanos: Long, val busyStartNanos: Long) {
   }
 }
 
-/** One monitor for the process. Everything except the memory sampler runs on the main thread. */
+/**
+ * One monitor for the process. Everything except the memory sampler runs on the main thread. All
+ * times are System.nanoTime(), the clock of Choreographer frame times, which stops in deep sleep.
+ */
 private object PerfMonitor : Choreographer.FrameCallback {
   private var users = 0
   private var running = false
@@ -60,7 +62,7 @@ private object PerfMonitor : Choreographer.FrameCallback {
 
   // Main Looper message logging: ">>>>> Dispatching" before a message, "<<<<< Finished" after it.
   private val busyPrinter = Printer { line ->
-    val now = SystemClock.elapsedRealtimeNanos()
+    val now = System.nanoTime()
     if (line.startsWith(">")) {
       busySinceNanos = now
     } else if (busySinceNanos != 0L) {
@@ -101,7 +103,7 @@ private object PerfMonitor : Choreographer.FrameCallback {
     refreshRate = readRefreshRate()
     lastFrameNanos = 0L
     Looper.getMainLooper().setMessageLogging(busyPrinter)
-    second = FrameWindow(SystemClock.elapsedRealtimeNanos(), busyNow())
+    second = FrameWindow(System.nanoTime(), busyNow())
     Choreographer.getInstance().postFrameCallback(this)
     latestMemoryMB = readMemoryMB()
     memorySampler = Executors.newSingleThreadScheduledExecutor().also {
@@ -124,7 +126,7 @@ private object PerfMonitor : Choreographer.FrameCallback {
 
   private fun busyNow(): Long {
     val since = busySinceNanos
-    return busyTotalNanos + if (since != 0L) SystemClock.elapsedRealtimeNanos() - since else 0L
+    return busyTotalNanos + if (since != 0L) System.nanoTime() - since else 0L
   }
 
   override fun doFrame(frameTimeNanos: Long) {
@@ -155,17 +157,17 @@ private object PerfMonitor : Choreographer.FrameCallback {
   fun startRecording() {
     start()
     memoryAtRecordingStart = readMemoryMB()
-    recording = FrameWindow(SystemClock.elapsedRealtimeNanos(), busyNow())
+    recording = FrameWindow(System.nanoTime(), busyNow())
   }
 
   fun stopRecording(): RecordingStats {
     val window = recording
     if (window == null) {
-      val now = SystemClock.elapsedRealtimeNanos()
+      val now = System.nanoTime()
       return RecordingStats(FrameWindow(now, busyNow()).stats(now, busyNow(), refreshRate), 0.0, 0.0)
     }
     recording = null
-    val frames = window.stats(SystemClock.elapsedRealtimeNanos(), busyNow(), refreshRate)
+    val frames = window.stats(System.nanoTime(), busyNow(), refreshRate)
     val result = RecordingStats(frames, memoryAtRecordingStart, readMemoryMB())
     stop()
     return result
