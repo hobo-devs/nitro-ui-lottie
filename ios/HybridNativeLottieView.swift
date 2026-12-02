@@ -312,10 +312,18 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
       return .failure("Unable to load the \(kind) from \(url.absoluteString): no data")
     }
     if isDotLottie {
-      let filename = url.deletingPathExtension().lastPathComponent
+      // Lottie unzips into `temporaryDirectory/<filename>` and removes that folder after a good
+      // load. A name from the URL can be empty (the whole temporary directory) or shared by two
+      // loads, so each load gets its own name. A failed load leaves its files, so remove them.
+      let filename = UUID().uuidString
       switch DotLottieFile.SynchronouslyBlockingCurrentThread.loadedFrom(data: data, filename: filename) {
-      case .success(let file): return .dotLottie(file)
-      case .failure(let error): return .failure("Unable to read the dotLottie file from \(url.absoluteString): \(error)")
+      case .success(let file):
+        return .dotLottie(file)
+      case .failure(let error):
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.removeItem(at: folder.appendingPathExtension("lottie"))
+        return .failure("Unable to read the dotLottie file from \(url.absoluteString): \(error)")
       }
     }
     do {
