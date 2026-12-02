@@ -1,0 +1,22 @@
+{
+  "environment": "bare",
+  "cxxNamespace": [
+    "app",
+    "perfhud"
+  ],
+  "apple": {
+    "moduleName": "PerfHud"
+  },
+  "android": {
+    "namespace": [
+      "app",
+      "perfhud"
+    ],
+    "cxxLibName": "PerfHud"
+  },
+  "ignorePaths": [
+    "**/node_modules",
+    "**/.build",
+    "**/.swiftpm"
+  ]
+}

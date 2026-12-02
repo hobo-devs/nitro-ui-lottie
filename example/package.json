@@ -6,8 +6,12 @@
     "nitro-ui-glass": "0.2.0",
     "nitro-ui-cli": "0.2.0",
     "react": "19.3.0",
-    "nitro-ui-lottie": "workspace:*"
+    "nitro-ui-lottie": "workspace:*",
+    "app-perfhud": "workspace:*"
   },
+  "workspaces": [
+    "Modules/*"
+  ],
   "name": "example",
   "private": true,
   "type": "module",
