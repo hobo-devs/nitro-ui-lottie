@@ -125,9 +125,10 @@ export declare class NativeLottieView extends View {
   imageAssetsFolder: string | undefined
 
   /**
-   * Normalized progress from 0 to 1. Defaults to 0. A change seeks there. With `autoPlay`, a change
-   * also requests a start from there. "Change" compares this prop with its value at the previous
-   * `afterUpdate()`, never with the current frame; `reset()` and playback do not change it.
+   * Normalized progress from 0 to 1. Defaults to 0. The wrapper sends only finite values in [0, 1].
+   * A change seeks there. With `autoPlay`, a change also requests a start from there. "Change"
+   * compares this prop with its value at the previous `afterUpdate()`, never with the current frame;
+   * `reset()` and playback do not change it.
    */
   progress: number
   /** Playback speed multiplier. Defaults to 1. Ignored while `duration` is set. */
