@@ -54,7 +54,10 @@ export * from '#nitro/NativeLottieView'
  * steps 1 to 3 and loads nothing.
  *
  * Playback (ADR 0015). "In a window" is `view.window != nil` on iOS (the container) and
- * `animationView.isAttachedToWindow` on Android.
+ * `animationView.isAttachedToWindow` on Android. On iOS the nearest `UICollectionViewCell` ancestor,
+ * if there is one, must also not be hidden: `UICollectionView` keeps the cells of its reuse pool
+ * in the window as hidden subviews, so hiding that cell is a window exit and showing it a window
+ * entry (ADR 0017).
  * - One start path. `play()`, `resume()` and an `autoPlay` start all call one function. It starts
  *   now when the view is in a window and a composition is loaded. Otherwise it stores the start in
  *   one `pendingStart` slot. `play()` and `resume()` are explicit starts. `play()` replaces any

@@ -5,7 +5,7 @@
 Accepted. Amended after the code review: `recyclingKey` for list rows with the same source,
 the rules for seeks, `reset()` and `resume()` with a stored or pending range, and the window exit
 and entry mechanism, which is now per platform (ADR 0016, ADR 0017). Amended again: hidden
-navigation screens.
+navigation screens. Amended again: on iOS a hidden list cell counts as out of the window.
 
 ## Context
 
@@ -43,8 +43,8 @@ React subtree with the new item inside `renderer.flushSync`. A `LottieView` in a
 not unmounted. It gets a prop update, usually with a new `source`. The native views get no
 prepare-for-reuse signal: `NativeListCell` (iOS) has no `prepareForReuse` override and the
 Android adapter only binds. The only signals are window exit and entry and `afterUpdate()`.
-Android RecyclerView detaches recycled views from the window. We have not checked whether
-UICollectionView removes cells in its reuse pool from the window or only hides them.
+Android RecyclerView detaches recycled views from the window. UICollectionView does not: it keeps
+the cells of its reuse pool as subviews and hides them (see Consequences).
 
 A rebind to an item with the same `source`, `progress` and `autoPlay` changes no prop, so
 `afterUpdate()` sees nothing. With `autoPlay` and `loop={false}`, row B shows row A's last frame
@@ -93,7 +93,9 @@ function:
   starts nothing else. There is no separate `autoPlay` check on window entry.
 
 "In a window" is `view.window != nil` on iOS (the container) and
-`animationView.isAttachedToWindow` on Android.
+`animationView.isAttachedToWindow` on Android. On iOS the nearest `UICollectionViewCell` ancestor,
+if any, must also not be hidden; hiding it is a window exit and showing it a window entry
+(ADR 0017).
 
 **`autoPlay`** requests a start from `progress` (from 0 when `progress >= 1`) only when:
 
@@ -272,14 +274,15 @@ thread and only while its `loadGeneration` is current.
 ## Consequences
 
 - One code path starts deferred playback, which removes the iOS double start.
-- Off-screen list cells do not animate on Android. On iOS this holds only if UICollectionView
-  takes cells in its reuse pool out of the window. Phase 3 must check it with the list demo; if
-  cells are only hidden, we need another signal.
-  Phase 3 measured it with the debug counters (ADR 0018, ADR 0019): the list keeps about one more
-  cell in the window than it shows, and that cell plays (at most 2 while scrolling). The counters
-  cannot tell whether it is a prefetched cell or a reused cell kept hidden in the window. Cells
-  left outside a list that got shorter also play until the next scroll. The number stays bounded,
-  and with the Core Animation engine it costs the main thread little, so we add no other signal.
+- Off-screen list cells do not animate on either platform. Android detaches them. iOS needed
+  another signal: UICollectionView keeps the cells of its reuse pool as hidden subviews, so they
+  stay in the window and played on. Phase 3 first measured 1 or 2 such views 1 s after a scroll
+  (ADR 0019). Logs of every cell on an iPhone 12 Pro (iOS 27.2.1) showed that each of them was a
+  pooled cell: no index path, not in `visibleCells`, `isHidden` set, the frame of the row it last
+  showed (row 7 at y = 532 while the list was at y = 15,017). None was a prefetched cell (none held
+  a row that was about to show). The cells left outside a list that got shorter are pooled cells
+  too. iOS now treats a hidden cell as a window exit (ADR 0017), and 1 s after a scroll 0 views
+  play in 6 of 6 runs.
 - A rebind shows the new animation, or nothing while it loads, but never the old frame.
 - Callbacks of the old source never reach the new item. For a rebind with the same source this
   holds only when the app passes `recyclingKey`. The README recommends it for every list row.

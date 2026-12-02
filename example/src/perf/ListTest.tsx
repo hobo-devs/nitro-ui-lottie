@@ -1,6 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { perfHud } from 'app-perfhud'
-import { Platform } from 'nitro-ui-core'
 import { getLottieDebugStats, LottieView, resetLottieDebugCounters, type LottieDebugStats, type LottieSource } from 'nitro-ui-lottie'
 import { createListDataSource, List, Text as RendererText, View, type ListRenderers } from 'nitro-ui-renderer'
 import { brokenURL, dynamicText, logo, remoteJsonURL, watermelon } from '../sources'
@@ -33,7 +32,6 @@ const jsonSources: RowSource[] = [
 const remote: RowSource = { name: 'Watermelon URL', kind: 'url', source: { uri: remoteJsonURL } }
 const broken: RowSource = { name: 'Broken URL', kind: 'broken', source: { uri: brokenURL } }
 
-const settledTarget = Platform.OS === 'ios' ? 1 : 0
 const ROWS = 600
 const SCROLL_SPEED = 1500
 const RUN_MS = 10_000
@@ -202,13 +200,12 @@ function listRows(tally: Tally, hidden: { max: number; settled: number }, final:
     { name: 'Load latency p50 / p95', value: `${ms(percentile(tally.loadLatencyMs, 0.5))} / ${ms(percentile(tally.loadLatencyMs, 0.95))}` },
     { name: 'Stale events (target 0)', value: String(tally.stale), verdict: verdict(tally.stale === 0) },
     // Views that play but are not visible. While scrolling, a row at the edge can be attached with
-    // no visible pixel for a frame. UICollectionView keeps about one cell beyond the visible area in
-    // the window, and it plays (ADR 0015). One second after scrolling stops, Android must be at 0
-    // and iOS at most 1.
+    // no visible pixel for a frame. One second after scrolling stops it must be 0 on both
+    // platforms: iOS pauses the hidden cells of UICollectionView's reuse pool (ADR 0017).
     {
-      name: `Off-screen playing: max scrolling / 1 s after (target ${settledTarget})`,
+      name: 'Off-screen playing: max scrolling / 1 s after (target 0)',
       value: `${hidden.max} / ${hidden.settled}`,
-      verdict: verdict(hidden.settled <= settledTarget),
+      verdict: verdict(hidden.settled === 0),
     },
     { name: 'Views alive / in window at end', value: final === undefined ? '–' : `${final.viewsAlive} / ${final.viewsInWindow}` },
   ]
