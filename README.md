@@ -59,6 +59,14 @@ The NitroUI bundler inlines `.json` imports as objects. It does not package othe
 importing a `.lottie` file or using a numeric asset (`require('./a.lottie')`) is not supported.
 Host dotLottie files remotely or bundle them natively and refer to them by name or URL.
 
+## Text filters
+
+- `textFiltersIOS` replaces the text of the text layer at each `keypath`.
+- `textFiltersAndroid` replaces the text of every text layer whose whole text is exactly `find`
+  (case-sensitive). A part of a layer's text does not match: `{ find: 'Hello', replace: 'Hi' }`
+  does not change a layer that says `Hello world`. This is how lottie-android's `TextDelegate`
+  works, and v8 behaves the same.
+
 ## Lists
 
 A native `List` reuses cells. A `LottieView` in a reused cell is not unmounted; it gets the props

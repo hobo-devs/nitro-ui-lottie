@@ -28,6 +28,7 @@ export type TextFilterIOS = {
   text: string
 }
 
+/** `find` is the whole text of a text layer, not a part of it. */
 export type TextFilterAndroid = {
   find: string
   replace: string
@@ -117,7 +118,11 @@ export interface LottieViewProps extends Omit<SharedViewProps, 'children'> {
   /** Caches compositions by source. Defaults to `true`. */
   cacheComposition?: boolean
 
-  /** Text values to find and replace. @platform android */
+  /**
+   * Text replacements. `find` must equal the whole text of a text layer (case-sensitive); every
+   * layer with exactly that text shows `replace`. A part of a layer's text does not match.
+   * @platform android
+   */
   textFiltersAndroid?: TextFilterAndroid[]
 
   /** Folder containing the image assets the animation references. */

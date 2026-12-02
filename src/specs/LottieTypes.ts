@@ -25,7 +25,12 @@ export interface LottieTextFilterIOS {
   text: string
 }
 
-/** Replaces every occurrence of `find` in text layers with `replace` (Android). */
+/**
+ * Replaces the text of every text layer whose whole text is exactly `find` (case-sensitive) with
+ * `replace` (Android). A part of a layer's text does not match. This is lottie-android's
+ * `TextDelegate.setText(find, replace)`, which looks up the layer's whole text in a map; v8 behaves
+ * the same.
+ */
 export interface LottieTextFilterAndroid {
   find: string
   replace: string
