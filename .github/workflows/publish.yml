@@ -114,6 +114,11 @@ jobs:
         run: |
           base=$(node -p "require('./package.json').version")
           if [ "$CHANNEL" = "preview" ]; then
+            # package.json changes only at a release. Once that version is on npm, base previews
+            # on the next patch, so they sort above the release (0.1.1-preview > 0.1.0).
+            if [ -n "$(npm view "nitro-ui-lottie@$base" version 2>/dev/null)" ]; then
+              base="${base%.*}.$(( ${base##*.} + 1 ))"
+            fi
             # The "g" prefix keeps the identifier alphanumeric. A short SHA of only digits
             # with a leading zero is not valid semver.
             version="${base}-preview.${GITHUB_RUN_NUMBER}.g${GITHUB_SHA::7}"
