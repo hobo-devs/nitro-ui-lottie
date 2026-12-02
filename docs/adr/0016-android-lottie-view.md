@@ -43,6 +43,9 @@ ended 19.9 s after its start, with no `onAnimationFinish` while away.
 - A source change calls `animationView.cancelAnimation()` before
   `(drawable as? LottieDrawable)?.clearComposition()`, so a suspended run is not restored on the
   new composition.
+- `resume()` with a run in flight, also one suspended by window exit, does nothing and sends
+  nothing, as on iOS (ADR 0015). Before, it called `resumeAnimation()` on the running animator,
+  which restarted its frame clock.
 - `play()`, `pause()` and `reset()` interrupt the run in flight with `pauseAnimation()` or
   `cancelAnimation()`, which also cancels the restore of a suspended run.
 - A `pendingStart` run from `onViewAttachedToWindow` finds the drawable not yet visible. The
