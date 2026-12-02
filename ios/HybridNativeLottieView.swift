@@ -5,7 +5,8 @@ internal import UIKit
 
 /// Reports window moves after Lottie has handled them. Added after the `LottieAnimationView`, so
 /// its `didMoveToWindow` runs after Lottie's own (`LottieAnimationViewBase.didMoveToWindow` is not
-/// `open`). On the iOS 27.2 simulator UIKit calls the subviews in order, then the superview.
+/// `open`). This depends on UIKit calling `didMoveToWindow` on sibling views in subview order, as
+/// it does on the iOS 27.2 simulator. Debug builds check that order (ADR 0017).
 private final class WindowObserverView: UIView {
   var onMoveToWindow: ((_ inWindow: Bool) -> Void)?
 
@@ -15,16 +16,28 @@ private final class WindowObserverView: UIView {
   }
 }
 
+#if DEBUG
+/// Records window moves. The container puts it first, before the `LottieAnimationView`.
+private final class MoveRecorderView: UIView {
+  var moved = false
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    moved = true
+  }
+}
+#endif
+
 /// The renderer frames this view. It hosts the `LottieAnimationView` and reports window moves
 /// after Lottie has handled them.
 final class LottieContainerView: UIView {
   let animationView = LottieAnimationView(frame: .zero)
   private let windowObserver = WindowObserverView(frame: .zero)
+  #if DEBUG
+  private let moveRecorder = MoveRecorderView(frame: .zero)
+  #endif
 
-  var onMoveToWindow: ((_ inWindow: Bool) -> Void)? {
-    get { windowObserver.onMoveToWindow }
-    set { windowObserver.onMoveToWindow = newValue }
-  }
+  var onMoveToWindow: ((_ inWindow: Bool) -> Void)?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -32,10 +45,34 @@ final class LottieContainerView: UIView {
     // Lottie restores a suspended run when the app returns to the foreground. Window exit and
     // entry are handled by `HybridNativeLottieView` (ADR 0017).
     animationView.backgroundBehavior = .pauseAndRestore
+    #if DEBUG
+    moveRecorder.isHidden = true
+    addSubview(moveRecorder)
+    #endif
     addSubview(animationView)
     windowObserver.isHidden = true
     addSubview(windowObserver)
+    windowObserver.onMoveToWindow = { [unowned self] inWindow in
+      #if DEBUG
+      checkMoveOrder()
+      #endif
+      onMoveToWindow?(inWindow)
+    }
   }
+
+  #if DEBUG
+  /// Lottie's window handler must run before ours. It does when the `LottieAnimationView` comes
+  /// before the observer in `subviews` and UIKit calls siblings in that order: then the recorder,
+  /// which comes first, has already seen this move.
+  private func checkMoveOrder() {
+    let lottieIndex = subviews.firstIndex(of: animationView) ?? .max
+    let observerIndex = subviews.firstIndex(of: windowObserver) ?? .min
+    if !moveRecorder.moved || lottieIndex > observerIndex {
+      assertionFailure("LottieContainerView: the window observer ran before Lottie's own didMoveToWindow (ADR 0017)")
+    }
+    moveRecorder.moved = false
+  }
+  #endif
 
   @available(*, unavailable)
   required init?(coder: NSCoder) {
