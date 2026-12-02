@@ -54,6 +54,7 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     view.onEnterWindow = { [weak self] in
       self?.didEnterWindow()
     }
+    LottieDebugCounters.register(self)
   }
 
   deinit {
@@ -216,6 +217,7 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   /// composition so its frame is never drawn again.
   private func clearComposition() {
     loadGeneration &+= 1
+    if loadTask != nil { LottieDebugCounters.count(&LottieDebugCounters.loadsAbandoned) }
     loadTask?.cancel()
     loadTask = nil
     pendingStart = nil
@@ -229,19 +231,21 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     switch source {
     case .json(let json):
       if let animation = cache?.animation(forKey: json) {
+        LottieDebugCounters.count(&LottieDebugCounters.cacheHits)
         show(animation)
         return
       }
       do {
-        let animation = try LottieAnimation.from(data: Data(json.utf8))
+        let animation = try LottieDebugCounters.timeMainThreadLoad { try LottieAnimation.from(data: Data(json.utf8)) }
         cache?.setAnimation(animation, forKey: json)
         show(animation)
       } catch {
-        emit(onAnimationFailure, "Unable to parse the Lottie JSON source: \(error)")
+        fail("Unable to parse the Lottie JSON source: \(error)")
       }
     case .name(let name):
-      guard let animation = LottieAnimation.named(name, bundle: .main, animationCache: cache) else {
-        emit(onAnimationFailure, "Unable to find the Lottie animation named \"\(name)\" in the main bundle")
+      let named = LottieDebugCounters.timeMainThreadLoad { LottieAnimation.named(name, bundle: .main, animationCache: cache) }
+      guard let animation = named else {
+        fail("Unable to find the Lottie animation named \"\(name)\" in the main bundle")
         return
       }
       show(animation)
@@ -266,14 +270,17 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     let cacheKey = cacheComposition ? url.absoluteString : nil
     if let cacheKey {
       if isDotLottie, let file = DotLottieCache.sharedCache.file(forKey: cacheKey) {
+        LottieDebugCounters.count(&LottieDebugCounters.cacheHits)
         show(file)
         return
       }
       if !isDotLottie, let animation = LottieAnimationCache.shared?.animation(forKey: cacheKey) {
+        LottieDebugCounters.count(&LottieDebugCounters.cacheHits)
         show(animation)
         return
       }
     }
+    LottieDebugCounters.count(&LottieDebugCounters.backgroundLoads)
     let generation = loadGeneration
     let task = URLSession.shared.dataTask(with: url) { [weak self] data, response, error in
       let result = Self.decode(url: url, data: data, response: response, error: error, isDotLottie: isDotLottie)
@@ -317,7 +324,10 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   }
 
   private func fetched(_ result: Fetched, cacheKey: String?, generation: UInt64) {
-    guard generation == loadGeneration else { return }
+    guard generation == loadGeneration else {
+      LottieDebugCounters.count(&LottieDebugCounters.staleResultsDropped)
+      return
+    }
     loadTask = nil
     switch result {
     case .animation(let animation):
@@ -327,7 +337,7 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
       if let cacheKey { DotLottieCache.sharedCache.setFile(file, forKey: cacheKey) }
       show(file)
     case .failure(let message):
-      emit(onAnimationFailure, message)
+      fail(message)
     }
   }
 
@@ -342,7 +352,7 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     animationView.loadAnimation(from: file)
     imageProviderReplaced = true
     guard animationView.animation != nil else {
-      emit(onAnimationFailure, "The dotLottie file has no animation")
+      fail("The dotLottie file has no animation")
       return
     }
     compositionLoaded()
@@ -356,6 +366,7 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     } else {
       runPendingStartIfReady()
     }
+    LottieDebugCounters.count(&LottieDebugCounters.compositionsShown)
     emit(onAnimationLoaded, ())
   }
 
@@ -411,7 +422,7 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     installedColorKeypaths = []
     for filter in colorFilters {
       guard let rgba = UInt32(exactly: filter.color) else {
-        emit(onAnimationFailure, "Invalid colorFilters color \(filter.color) for keypath \"\(filter.keypath)\": expected 0xRRGGBBAA")
+        fail("Invalid colorFilters color \(filter.color) for keypath \"\(filter.keypath)\": expected 0xRRGGBBAA")
         continue
       }
       let color = LottieColor(
@@ -523,6 +534,11 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     guard run != nil else { return }
     run = nil
     emit(onAnimationFinish, true)
+  }
+
+  private func fail(_ message: String) {
+    LottieDebugCounters.count(&LottieDebugCounters.failures)
+    emit(onAnimationFailure, message)
   }
 
   private func emit<Arguments>(_ callback: (any Callback<Arguments, Void>)?, _ arguments: Arguments) {
