@@ -120,7 +120,8 @@ end (`play(fromProgress:toProgress: 1)`), so it looped only that part. The maint
 this as an intended breaking change.
 
 **Window exit and entry.** On exit a run in flight pauses at its frame, with no
-`onAnimationFinish`. On entry it continues once, from that frame. This is the required result.
+`onAnimationFinish`. On entry it continues once, from that frame. It never rewinds, also near or
+at the run's end: a run at its end then ends. This is the required result.
 The mechanism is per platform:
 
 - Android: the library. `LottieDrawable` visibility pauses and resumes the animator. On exit the
@@ -168,9 +169,15 @@ before the code review; Android is changed to match.
   a range (`play()` with no frames, an `autoPlay` start) and a source change clear the stored range.
   A seek, `reset()` and `pause()` keep it. `resume()` with a stored range plays that range in its
   direction, from the current frame when that frame is inside the range, else from `startFrame`.
-  lottie-ios `play(fromFrame:toFrame:)` does this with the Core Animation engine
-  (`addNewAnimationForContext` starts from `currentFrame` when it is inside the range). The
-  main-thread engine is not checked yet.
+- A range run first clamps both frames to the composition's frame bounds. A frame is inside the
+  range when it is at or after `startFrame` and strictly before `endFrame` in the play direction,
+  by more than 0.01 frame. So `resume()` after a finished range run plays the range again on both
+  platforms. Before, iOS compared the unclamped frames (`play(10, 200)` on a 0 to 179
+  composition, finished at 179, counted as inside and lottie restarted at 0) and treated the last
+  half frame as the end, and Android compared with lottie's max frame, which is `endFrame + 0.99`,
+  so a frame at `endFrame` counted as inside. Neither library rule fits: the lottie-ios Core
+  Animation engine rounds the frame and lottie-android adds 0.99, so both platforms decide
+  themselves (ADR 0016, ADR 0017).
 - `resume()` while an explicit start is pending keeps that start unchanged: a pending
   `play(start, end)` keeps its range, its direction and its seek to `startFrame`. `resume()`
   replaces only a pending `autoPlay` start. Before, iOS kept the range but dropped the seek to

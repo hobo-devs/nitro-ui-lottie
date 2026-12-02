@@ -85,8 +85,8 @@ while the view is in a window. A zero-size, hidden observer view added after the
 `LottieAnimationView` reports window moves after Lottie has handled them. On exit, a run in flight
 is paused with `animationView.pause()`, which keeps the frame and drops Lottie's saved context, and
 is marked suspended. On entry, Lottie has nothing to restore; the observer continues the
-suspended run once with the same id (`play(completion:)` from the current frame, or the range
-without a seek), then runs `pendingStart`. Checked on the simulator with both engines: a run left
+suspended run once with the same id, from the current frame and never with a seek (see "Near the
+end" below), then runs `pendingStart`. Checked on the simulator with both engines: a run left
 off-window at frame 108.1 continued at 108.1 after an off-window `speed` change, and at 135.1
 after an off-window change to `SOFTWARE`; a seek off-window ended the run, and entry did not
 continue it; after the app's return to the foreground, the off-window view stayed paused.
@@ -108,11 +108,23 @@ composition that loads later is seeked to `progress` anyway.
 - `play()` and `resume()` with no range: `play(completion:)`, from the current frame.
 - `play(start, end)`: seek to `start`, then `play(fromFrame:toFrame:)`. Without the seek a run
   would start at the current frame when it is inside the range.
+- Range frames are clamped to `animation.startFrame` to `animation.endFrame` when the run starts,
+  because the range can be stored before the composition loads.
 - `resume()` after `play(start, end)`: the same range. It continues from the current frame when
-  that frame is inside the range and not within half a frame of the range's end frame; otherwise
-  it seeks to the start frame first. Lottie's own rule differs at that edge between the engines
-  (Core Animation rounds the frame, the main-thread engine clamps it), so we decide. A finished
+  that frame is inside the range (at or after the start frame and more than 0.01 frame before the
+  end frame, in the play direction); otherwise it seeks to the start frame first. A finished
   range run plays the range again, as on Android.
+- Near the end. The Core Animation engine starts at the current frame only when
+  `round(currentFrame)` is inside the played range without its end frame
+  (`addNewAnimationForContext`). In the last half frame it starts at the first frame of the range
+  instead, so a run that plays once would play again. The main-thread engine clamps the frame and
+  has no such edge. So a run that plays once and is within half a frame of its end, when it
+  continues (window entry, render mode) or resumes from inside the range, is played with
+  `play(fromFrame: currentFrame, toFrame: end)`. A continuation exactly at the end then has no
+  length and ends the run. Whole runs that play backwards are left to Lottie. A looping run in
+  that last half frame starts its next loop less than half a frame early. Limit: Lottie keeps the
+  shortened range as the run's context, so a `loop` change in the less than half a frame that is
+  left loops only that part.
 - `resume()` with an explicit start pending keeps it unchanged, so a pending `play(start, end)`
   keeps its seek. It replaces only a pending `autoPlay` start.
 - `autoPlay`: seek to `progress` (0 when `progress >= 1`), then `play(completion:)`, so a looping

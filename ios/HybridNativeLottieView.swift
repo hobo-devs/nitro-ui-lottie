@@ -133,19 +133,12 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   }
 
   /// How a run plays. `whole` plays the whole composition, from `progress` when set, else from the
-  /// current frame. `range` plays the frames as given; `restart` seeks to `from` first, otherwise
-  /// it continues from the current frame when that frame is inside the range.
+  /// current frame. `range` plays the frames as given, clamped to the composition; `restart` seeks
+  /// to `from` first, otherwise it continues from the current frame when that frame is inside the
+  /// range (spec "Stored range").
   private enum Start {
     case whole(fromProgress: Double?)
     case range(from: Double, to: Double, restart: Bool)
-
-    /// The same run, continued from the current frame.
-    var continued: Start {
-      switch self {
-      case .whole: return .whole(fromProgress: nil)
-      case .range(let from, let to, _): return .range(from: from, to: to, restart: false)
-      }
-    }
   }
 
   /// The run in flight. A run suspended by window exit is still in flight.
@@ -460,7 +453,7 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     animationView.currentFrame = frame
     // A suspended run continues on window entry.
     guard let run, !run.suspended else { return }
-    play(run.start.continued, runID: run.id)
+    play(run.start, runID: run.id, continuing: true)
   }
 
   private func applyImageProvider() {
@@ -586,7 +579,7 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   private func didEnterWindow() {
     if let run, run.suspended {
       self.run?.suspended = false
-      play(run.start.continued, runID: run.id)
+      play(run.start, runID: run.id, continuing: true)
     }
     runPendingStartIfReady()
   }
@@ -598,7 +591,10 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     play(start, runID: runCounter)
   }
 
-  private func play(_ start: Start, runID: UInt64) {
+  /// Plays `start` for the run `runID`. A continuation (window entry, a render mode change) plays on
+  /// from the current frame and never seeks, also at the run's end: the run then ends.
+  private func play(_ start: Start, runID: UInt64, continuing: Bool = false) {
+    guard let animation = animationView.animation else { return }
     // Lottie calls the completion of a replaced or removed animation with `false`. Every
     // interruption is reported by this class, so only a natural end of the current run counts.
     let completion: LottieCompletionBlock = { [weak self] finished in
@@ -608,22 +604,50 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     }
     switch start {
     case .whole(let fromProgress):
-      if let fromProgress {
+      if let fromProgress, !continuing {
         animationView.currentProgress = AnimationProgressTime(fromProgress)
       }
-      // Plays from the current frame (from the start when it is at the end).
-      animationView.play(completion: completion)
-    case .range(let from, let to, let restart):
-      // A continued range plays on from the current frame only when that frame is inside the range
-      // and not at its end frame (a finished run plays the range again). The engines round and
-      // clamp this edge differently, so we seek to `from` ourselves.
       let frame = Double(animationView.currentFrame)
-      let inside = min(from, to) <= frame && frame <= max(from, to) && abs(frame - to) >= 0.5
-      if restart || !inside {
+      let end = Double(animation.endFrame)
+      // A run that plays backwards starts where Lottie decides.
+      if animationView.animationSpeed >= 0, continuing || end - frame > Self.endEpsilon, playsOnceNearEnd(frame: frame, end: end) {
+        animationView.play(fromFrame: AnimationFrameTime(frame), toFrame: AnimationFrameTime(end), completion: completion)
+      } else {
+        // From the current frame, or from the first frame when it is at the end.
+        animationView.play(completion: completion)
+      }
+    case .range(let rawFrom, let rawTo, let restart):
+      let first = Double(animation.startFrame)
+      let last = Double(animation.endFrame)
+      let from = min(max(rawFrom, first), last)
+      let to = min(max(rawTo, first), last)
+      let frame = Double(animationView.currentFrame)
+      // Inside: from `from` up to strictly before `to`, in the play direction. A frame at or past
+      // `to` (a finished run) plays the range again.
+      let inside = from <= to
+        ? from <= frame && frame < to - Self.endEpsilon
+        : to + Self.endEpsilon < frame && frame <= from
+      if continuing || (!restart && inside) {
+        if playsOnceNearEnd(frame: frame, end: to) {
+          animationView.play(fromFrame: AnimationFrameTime(frame), toFrame: AnimationFrameTime(to), completion: completion)
+          return
+        }
+      } else {
         animationView.currentFrame = AnimationFrameTime(from)
       }
       animationView.play(fromFrame: AnimationFrameTime(from), toFrame: AnimationFrameTime(to), completion: completion)
     }
+  }
+
+  /// A frame closer than this to the end of a run counts as at the end (spec "Stored range").
+  private static let endEpsilon = 0.01
+
+  /// The Core Animation engine starts at the current frame only when `round(currentFrame)` is inside
+  /// the played range, without its end frame. Within half a frame of the end it starts at the first
+  /// frame, so a run that plays once would play again. Such a run is played from the current frame
+  /// to its end on its own. A looping run there starts its next loop less than half a frame early.
+  private func playsOnceNearEnd(frame: Double, end: Double) -> Bool {
+    animationView.loopMode == .playOnce && abs(end - frame) < 0.5
   }
 
   /// Ends the run in flight with `onAnimationFinish(true)`. The state is cleared first, because the

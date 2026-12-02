@@ -563,24 +563,31 @@ private constructor(
   }
 
   /**
-   * A range run. The range sets the direction (setMinAndMaxFrame throws when min > max).
-   * playAnimation() starts at `startFrame`. With [fromCurrentFrame] (resume()), the run continues
-   * from the current frame when that frame is inside the range and before its end.
+   * A range run, with both frames clamped to the composition first. The range sets the direction
+   * (setMinAndMaxFrame throws when min > max). playAnimation() starts at `startFrame`. With
+   * [fromCurrentFrame] (resume()), the run continues from the current frame when that frame is
+   * inside the range: from `startFrame` up to strictly before `endFrame` in the play direction.
    */
   private fun playRange(composition: LottieComposition, range: Start.Range, fromCurrentFrame: Boolean) {
-    val reversed = range.startFrame > range.endFrame
+    val first = composition.startFrame.toDouble()
+    val last = composition.endFrame.toDouble()
+    val start = range.startFrame.coerceIn(first, last)
+    val end = range.endFrame.coerceIn(first, last)
+    val reversed = start > end
     // Read first: a new min and max frame clamps the frame and drops its fraction.
     val progressBefore = animationView.progress
-    val frame = composition.getFrameForProgress(progressBefore)
-    animationView.setMinAndMaxFrame(minOf(range.startFrame, range.endFrame).toInt(), maxOf(range.startFrame, range.endFrame).toInt())
+    val frame = composition.getFrameForProgress(progressBefore).toDouble()
+    animationView.setMinAndMaxFrame(minOf(start, end).toInt(), maxOf(start, end).toInt())
     direction = if (reversed) Direction.BACKWARD else Direction.FORWARD
     // Both playAnimation() and resumeAnimation() read the direction from the speed sign.
     applySpeed()
-    // A frame at the end of the range (a finished run) starts again from `startFrame`, as
-    // resumeAnimation() itself does. 0.01 absorbs the float round trip through progress.
-    val min = animationView.minFrame
-    val max = animationView.maxFrame
-    val inside = if (reversed) frame > min + 0.01f && frame <= max else frame >= min && frame < max - 0.01f
+    // The end side compares with `endFrame`, not lottie's max frame (`endFrame + 0.99`), so a frame
+    // at or past `endFrame` (a finished run) plays the range again, as on iOS. The start side uses
+    // lottie's bounds, where playAnimation() starts. 0.01 absorbs the float round trip through
+    // progress.
+    val inside =
+      if (reversed) frame > end + END_EPSILON && frame <= animationView.maxFrame
+      else frame >= animationView.minFrame && frame < end - END_EPSILON
     if (fromCurrentFrame && inside) {
       animationView.progress = progressBefore
       animationView.resumeAnimation()
@@ -671,6 +678,9 @@ private constructor(
   }
 
   companion object : HybridNativeLottieViewSpec.Companion {
+    /** A frame closer than this to the end of a range counts as at the end (spec "Stored range"). */
+    private const val END_EPSILON = 0.01
+
     /** Converts the renderer's 0xRRGGBBAA to Android ARGB. `null` for NaN or a value out of range. */
     private fun rgbaToArgb(color: Double): Int? =
       if (color.isFinite() && color >= 0 && color <= 0xffffffffL && color % 1 == 0.0) ViewState.colorToArgb(color) else null
