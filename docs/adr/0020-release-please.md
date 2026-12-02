@@ -16,12 +16,12 @@ Three limits shape the design:
 - The npm trusted publisher is configured for `hobo-devs/nitro-ui-lottie`, workflow file
   `publish.yml`, no environment. The OIDC token must come from that file as the top-level
   workflow, not from a reusable workflow that another file calls.
-- Events made with `GITHUB_TOKEN` do not start other workflows (only `workflow_dispatch` and
-  `repository_dispatch` are exceptions). A release that release-please creates with
-  `GITHUB_TOKEN` does not trigger an `on: release` workflow. A PR that it opens or updates is a
-  special case: GitHub creates the `pull_request` runs, but holds them until a user with write
-  access approves them
-  ([GITHUB_TOKEN](https://docs.github.com/en/actions/concepts/security/github_token)).
+- Events made with `GITHUB_TOKEN` do not start other workflows, with two exceptions
+  ([GITHUB_TOKEN](https://docs.github.com/en/actions/concepts/security/github_token)):
+  `workflow_dispatch` and `repository_dispatch` events start runs, and a PR that it opens or
+  updates creates `pull_request` runs that wait until a user with write access approves them. A
+  release that release-please creates with `GITHUB_TOKEN` does not trigger an `on: release`
+  workflow.
 - release-please can open PRs only when the repository setting "Allow GitHub Actions to create and
   approve pull requests" is on.
 
