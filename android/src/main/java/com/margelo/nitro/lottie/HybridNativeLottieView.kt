@@ -511,7 +511,12 @@ private constructor(
     if (interruptRun()) emitFinish(true) else animationView.pauseAnimation()
   }
 
-  override fun resume() = requestStart(Start.Resume)
+  override fun resume() {
+    // A run in flight already plays, or continues on window entry, so there is nothing to resume.
+    // Calling resumeAnimation() on it would restart the animator's frame clock.
+    if (runInFlight) return
+    requestStart(Start.Resume)
+  }
 
   // ---- Callbacks ----
 
