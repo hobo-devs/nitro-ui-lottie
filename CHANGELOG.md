@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/hobo-devs/nitro-ui-lottie/compare/v0.1.0...v0.1.1) (2026-12-02)
+
+
+### Performance Improvements
+
+* **ios:** pause hidden list cells; iPhone 12 Pro release run ([#5](https://github.com/hobo-devs/nitro-ui-lottie/issues/5)) ([53a8f8b](https://github.com/hobo-devs/nitro-ui-lottie/commit/53a8f8b21c7676558c769df569cc9dcaa3ee1a1c))
+
 ## [0.1.0](https://github.com/hobo-devs/nitro-ui-lottie/compare/v0.0.1...v0.1.0) (2026-12-02)
 
 

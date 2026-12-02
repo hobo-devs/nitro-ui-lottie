@@ -1,6 +1,6 @@
 {
   "name": "nitro-ui-lottie",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Lottie animations for NitroUI, backed by lottie-ios and lottie-android.",
   "repository": {
     "type": "git",
