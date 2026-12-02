@@ -162,7 +162,10 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
 
   private var colorFiltersChanged = false
   private var textFiltersChanged = false
-  private var installedColorKeypaths: [AnimationKeypath] = []
+  /// The resolved `colorFilters`. Lottie keeps value providers only while a composition is loaded
+  /// (`setValueProvider` does nothing without one), so they are installed after each load.
+  private var colorProviders: [(keypath: AnimationKeypath, provider: ColorValueProvider)] = []
+  private var colorProvidersInstalled = false
   private var appliedImageAssetsFolder: String?
   /// A dotLottie load can replace the image provider with the archive's own.
   private var imageProviderReplaced = false
@@ -190,7 +193,11 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
       applyImageProvider()
     }
     applyTextFilters()
-    applyColorFilters()
+    if colorFiltersChanged {
+      colorFiltersChanged = false
+      resolveColorFilters()
+      installColorFilters()
+    }
 
     let progressChanged = progress != previousProgress
     let autoPlayTurnedOn = autoPlay && !previousAutoPlay
@@ -234,6 +241,9 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     pendingStart = nil
     run = nil
     lastRange = nil
+    // Lottie keeps the providers across `animation = nil` and gives them to the next composition,
+    // and can remove them only while a composition is loaded.
+    removeColorFilters()
     animationView.animation = nil
   }
 
@@ -384,6 +394,7 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   }
 
   private func compositionLoaded() {
+    installColorFilters()
     applyLoopAndSpeed()
     animationView.currentProgress = AnimationProgressTime(progress)
     if autoPlay {
@@ -412,6 +423,8 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     configuration.renderingEngine = engine
     animationView.configuration = configuration
     guard animationView.animation != nil else { return }
+    // The new layer gets Lottie's providers in no fixed order; install them again in prop order.
+    installColorFilters()
     animationView.currentFrame = frame
     guard var run else { return }
     if view.window != nil {
@@ -436,19 +449,12 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     animationView.textProvider = texts.isEmpty ? DefaultTextProvider() : DictionaryTextProvider(texts)
   }
 
-  /// Value providers belong to the view, not the composition: Lottie applies them again to every
-  /// composition it loads, so they are set only when the prop changes.
-  private func applyColorFilters() {
-    guard colorFiltersChanged else { return }
-    colorFiltersChanged = false
-    for keypath in installedColorKeypaths {
-      animationView.removeValueProvider(for: keypath)
-    }
-    installedColorKeypaths = []
-    for filter in colorFilters {
+  /// Resolves the prop once per change, so an invalid color is reported once.
+  private func resolveColorFilters() {
+    colorProviders = colorFilters.compactMap { filter in
       guard let rgba = UInt32(exactly: filter.color) else {
         fail("Invalid colorFilters color \(filter.color) for keypath \"\(filter.keypath)\": expected 0xRRGGBBAA")
-        continue
+        return nil
       }
       let color = LottieColor(
         r: Double((rgba >> 24) & 0xFF) / 255,
@@ -456,10 +462,27 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
         b: Double((rgba >> 8) & 0xFF) / 255,
         a: Double(rgba & 0xFF) / 255
       )
-      let keypath = Self.colorKeypath(filter.keypath)
-      animationView.setValueProvider(ColorValueProvider(color), keypath: keypath)
-      installedColorKeypaths.append(keypath)
+      return (Self.colorKeypath(filter.keypath), ColorValueProvider(color))
     }
+  }
+
+  /// Replaces the installed providers with `colorProviders`. Needs a loaded composition.
+  private func installColorFilters() {
+    guard animationView.animation != nil else { return }
+    removeColorFilters()
+    for (keypath, provider) in colorProviders {
+      animationView.setValueProvider(provider, keypath: keypath)
+    }
+    colorProvidersInstalled = !colorProviders.isEmpty
+  }
+
+  /// Removes every installed provider from the layer and from Lottie's list. All of them end in
+  /// `Color`, so one `**.Color` removes them all. Lottie matches the stored keypaths as regular
+  /// expressions, so removing each by its own keypath fails for names such as `Shape (1)`.
+  private func removeColorFilters() {
+    guard colorProvidersInstalled, animationView.animation != nil else { return }
+    animationView.removeValueProvider(for: AnimationKeypath(keypath: "**.Color"))
+    colorProvidersInstalled = false
   }
 
   /// The `Color` properties under a filter keypath. The main-thread engine matches no keypath with
