@@ -35,7 +35,9 @@ the foreground (`isAnimationPlaying` was `true` with `window == nil`).
 **Window move order.** On the iOS 27.2 simulator, UIKit calls `didMoveToWindow` on the subviews
 in order and then on the superview, so the container's own callback already ran after Lottie's.
 Mounting with `progress` 0.5 and `autoPlay`, and `resume()` of a paused range off-window, worked
-with the old code. We do not depend on this order (see below).
+with the old code. UIKit does not document this order. `LottieAnimationViewBase.didMoveToWindow`
+is `public`, not `open`, so we cannot override it, and on entry Lottie changes no public state
+that we could read (our run has no Lottie context then).
 
 **Value providers.** `setValueProvider` and `removeValueProvider` return at once while no
 composition is loaded, before they change the view's `valueProviders`. That list survives
@@ -90,6 +92,13 @@ end" below), then runs `pendingStart`. Checked on the simulator with both engine
 off-window at frame 108.1 continued at 108.1 after an off-window `speed` change, and at 135.1
 after an off-window change to `SOFTWARE`; a seek off-window ended the run, and entry did not
 continue it; after the app's return to the foreground, the off-window view stayed paused.
+
+The observer depends on UIKit calling siblings in subview order. Debug builds check it. The
+container adds a hidden recorder view first, before the `LottieAnimationView`, that sets a flag in
+its `didMoveToWindow`. When the observer runs, it calls `assertionFailure` if the recorder has not
+seen this move yet (UIKit called the siblings in another order) or if the `LottieAnimationView`
+does not come before the observer in `subviews`, and then clears the flag. With both true, Lottie's
+handler ran before ours. Release builds have neither the recorder nor the check.
 
 **Prop application.** `loopMode`, `animationSpeed`, `configuration`, `imageProvider`,
 `textProvider` and the color value providers are set only when their value changes. While a run
