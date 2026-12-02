@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="160" viewBox="0 0 640 160">
+  <title>nitro-ui-lottie: Lottie animations for NitroUI</title>
+  <defs>
+    <linearGradient id="card" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#17142e"/>
+      <stop offset="1" stop-color="#231c45"/>
+    </linearGradient>
+    <linearGradient id="curve" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff7a59"/>
+      <stop offset="0.5" stop-color="#ff5c9a"/>
+      <stop offset="1" stop-color="#9d7bff"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Card -->
+  <rect width="640" height="160" rx="18" fill="url(#card)"/>
+
+  <!-- Text -->
+  <text x="40" y="78" font-family="Avenir Next, Inter, Helvetica Neue, Arial, sans-serif" font-weight="700" font-size="38" fill="#ffffff" letter-spacing="-0.5">nitro-ui-lottie</text>
+  <text x="41" y="106" font-family="Avenir Next, Inter, Helvetica Neue, Arial, sans-serif" font-weight="500" font-size="17" fill="#c9c2ee">Lottie animations for NitroUI</text>
+  <text x="41" y="130" font-family="Menlo, SF Mono, Consolas, monospace" font-size="11" fill="#8c84b8" letter-spacing="0.5">iOS · Android</text>
+
+  <!-- Motif: keyframe graph editor -->
+  <g transform="translate(392 28)">
+    <!-- Grid -->
+    <g stroke="#ffffff" stroke-opacity="0.07" stroke-width="1">
+      <line x1="0" y1="0" x2="208" y2="0"/>
+      <line x1="0" y1="52" x2="208" y2="52"/>
+      <line x1="0" y1="104" x2="208" y2="104"/>
+      <line x1="0" y1="0" x2="0" y2="104"/>
+      <line x1="52" y1="0" x2="52" y2="104"/>
+      <line x1="104" y1="0" x2="104" y2="104"/>
+      <line x1="156" y1="0" x2="156" y2="104"/>
+      <line x1="208" y1="0" x2="208" y2="104"/>
+    </g>
+    <!-- Playhead -->
+    <line x1="130" y1="-6" x2="130" y2="110" stroke="#ffd166" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="3 4"/>
+    <!-- Bezier handles -->
+    <g stroke="#ffffff" stroke-opacity="0.35" stroke-width="1.25">
+      <line x1="0" y1="104" x2="44" y2="104"/>
+      <line x1="104" y1="40" x2="70" y2="58"/>
+      <line x1="104" y1="40" x2="138" y2="22"/>
+      <line x1="208" y1="0" x2="168" y2="0"/>
+    </g>
+    <g fill="#17142e" stroke="#ffffff" stroke-opacity="0.7" stroke-width="1.25">
+      <circle cx="44" cy="104" r="3"/>
+      <circle cx="70" cy="58" r="3"/>
+      <circle cx="138" cy="22" r="3"/>
+      <circle cx="168" cy="0" r="3"/>
+    </g>
+    <!-- Curve -->
+    <path d="M0 104 C44 104 70 58 104 40 S168 0 208 0" fill="none" stroke="url(#curve)" stroke-width="4" stroke-linecap="round"/>
+    <!-- Keyframes -->
+    <g stroke="#17142e" stroke-width="2">
+      <rect x="-7" y="97" width="14" height="14" rx="2" transform="rotate(45 0 104)" fill="#ff7a59"/>
+      <rect x="97" y="33" width="14" height="14" rx="2" transform="rotate(45 104 40)" fill="#ff5c9a"/>
+      <rect x="201" y="-7" width="14" height="14" rx="2" transform="rotate(45 208 0)" fill="#9d7bff"/>
+    </g>
+  </g>
+</svg>
