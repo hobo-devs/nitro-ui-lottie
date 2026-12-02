@@ -648,6 +648,8 @@ private constructor(
     animationView.removeAnimatorListener(animatorListener)
     animationView.removeOnAttachStateChangeListener(attachListener)
     animationView.cancelAnimation()
+    // Release the composition now: a disposed view can stay referenced until the next GC.
+    (animationView.drawable as? LottieDrawable)?.clearComposition()
     onAnimationFinish = null
     onAnimationFailure = null
     onAnimationLoaded = null
