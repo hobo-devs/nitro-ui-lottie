@@ -653,6 +653,11 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   func resume() throws {
     // A run in flight already continues (or will, on window entry), so there is nothing to resume.
     guard run == nil else { return }
+    // A pending `play()` or `resume()` stays as it is: a pending `play(start, end)` keeps its seek
+    // to `start`. `resume()` replaces only a pending `autoPlay` start.
+    if pendingStart != nil && pendingStartIsExplicit { return }
+    // With a stored range, Lottie continues from the current frame when it is inside the range and
+    // starts at the range's start frame otherwise (both engines).
     if let lastRange {
       requestStart(.range(from: lastRange.from, to: lastRange.to, restart: false), explicit: true)
     } else {
