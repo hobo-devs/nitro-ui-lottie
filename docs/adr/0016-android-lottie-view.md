@@ -46,7 +46,12 @@ direction starts again from the other end.
 
 **Window exit and entry** use the library mechanism, with one addition on exit (below). Entry runs only
 `pendingStart`. Checked on the emulator: a 14.8 s non-looping run that spent 8 s on another tab
-ended 19.9 s after its start, with no `onAnimationFinish` while away.
+ended 19.9 s after its start, with no `onAnimationFinish` while away. That check tested hiding,
+not window exit: a tab switch and a stack push in `nitro-ui-navigation` hide the screen and keep
+the view attached (checked with temporary attach and detach logs). Lottie pauses the hidden
+drawable through `onVisibilityAggregated(false)`, but `isAttachedToWindow` stays `true`, so for the
+start path the view is still in a window: a start runs at once and `pause()` interrupts it. A list
+row scrolled out of a native `List` is detached; the re-review checks used that.
 
 - `View.dispatchDetachedFromWindow()` calls `onVisibilityAggregated(false)` only when the view is
   shown at that moment. A view removed under a hidden ancestor keeps a visible drawable, and its
