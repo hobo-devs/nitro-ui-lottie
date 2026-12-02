@@ -63,7 +63,7 @@ private constructor(
       if (field != value) sourceDirty = true
       field = value
     }
-  // Stored only. A change must reload like a source change (spec "Sources and list reuse").
+  // A change reloads like a source change, also with the same source (spec "Sources and list reuse").
   override var recyclingKey: String? = null
   override var resizeMode: LottieResizeMode = LottieResizeMode.CONTAIN
   override var renderMode: LottieRenderMode = LottieRenderMode.AUTOMATIC
@@ -116,8 +116,10 @@ private constructor(
 
   private enum class Direction { FROM_SPEED, FORWARD, BACKWARD }
 
-  // Sources and loading.
+  // Sources and loading. A dirty flag gates the compare, so an unchanged JSON string costs nothing.
   private var sourceDirty = false
+  private var appliedSource: Source? = null
+  private var previousRecyclingKey: String? = null
   private var loadGeneration = 0L
   private var loadTask: LottieTask<LottieComposition>? = null
   private var loadSuccess: LottieListener<LottieComposition>? = null
@@ -194,11 +196,18 @@ private constructor(
     previousProgress = progress
     previousAutoPlay = autoPlay
 
-    if (sourceDirty) {
+    val keyChanged = recyclingKey != previousRecyclingKey
+    previousRecyclingKey = recyclingKey
+    if (sourceDirty || keyChanged) {
       sourceDirty = false
-      // A cache hit loads synchronously and applies the composition-dependent props from there.
-      changeSource(currentSource())
-      return
+      // A change of a source prop that the precedence does not select changes nothing.
+      val source = currentSource()
+      if (keyChanged || source != appliedSource) {
+        appliedSource = source
+        // A cache hit loads synchronously and applies the composition-dependent props from there.
+        changeSource(source)
+        return
+      }
     }
     // With autoPlay a progress change requests a start instead (below).
     if (progressChanged && !autoPlay) seek()
