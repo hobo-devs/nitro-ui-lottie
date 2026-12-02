@@ -1,10 +1,22 @@
 import { Platform } from 'nitro-ui-core'
 import { createBottomTabNavigator, createStackNavigator, NavigationContainer } from 'nitro-ui-navigation'
+import exploreIcon from './assets/icons/explore.svg'
 import homeIcon from './assets/icons/home.svg'
+import { ListTest } from './perf/ListTest'
+import { PerfHome, type PerfRoutes } from './perf/PerfHome'
 import { Playground } from './Playground'
 
-const Tab = createBottomTabNavigator<{ PlaygroundTab: undefined }>()
+const Tab = createBottomTabNavigator<{ PlaygroundTab: undefined; PerformanceTab: undefined }>()
 const PlaygroundStack = createStackNavigator<{ Playground: undefined }>()
+const PerfStack = createStackNavigator<PerfRoutes>()
+
+function RecycledList() {
+  return <ListTest mode="recycle" />
+}
+
+function CacheList() {
+  return <ListTest mode="cache" />
+}
 
 function PlaygroundTab() {
   return (
@@ -14,11 +26,22 @@ function PlaygroundTab() {
   )
 }
 
+function PerformanceTab() {
+  return (
+    <PerfStack.Navigator initialRouteName="PerfHome">
+      <PerfStack.Screen name="PerfHome" component={PerfHome} options={{ title: 'Performance' }} />
+      <PerfStack.Screen name="RecycledList" component={RecycledList} options={{ title: 'Recycled list' }} />
+      <PerfStack.Screen name="CacheList" component={CacheList} options={{ title: 'Cache on vs off' }} />
+    </PerfStack.Navigator>
+  )
+}
+
 export function App() {
   return (
     <NavigationContainer>
       <Tab.Navigator>
         <Tab.Screen name="PlaygroundTab" component={PlaygroundTab} options={{ title: 'Playground', tabBarIcon: Platform.select({ ios: { sfSymbol: 'play.rectangle' }, android: homeIcon }) }} />
+        <Tab.Screen name="PerformanceTab" component={PerformanceTab} options={{ title: 'Performance', tabBarIcon: Platform.select({ ios: { sfSymbol: 'gauge.with.dots.needle.67percent' }, android: exploreIcon }) }} />
       </Tab.Navigator>
     </NavigationContainer>
   )
