@@ -138,7 +138,13 @@ composition that loads later is seeked to `progress` anyway.
   does not say this case; Android also keeps the run and sends nothing (ADR 0016).
 
 **Render mode.** A change keeps the frame (`realtimeAnimationFrame`) and continues the run in
-flight with the same id, without a finish. A suspended run continues on window entry.
+flight with the same id, without a finish. A suspended run continues on window entry. The rebuild
+drops Lottie's context, so `loopMode` and `animationSpeed` are set right after it, before the run
+continues; there they add no animation. Set after the continuation, before the new layer's first
+`display()`, they made `updateInFlightAnimation()` read frame 0 and restart the run there (a
+review saw 91.5 jump to 3.3 when `renderMode` and `speed` changed in one commit). A changed
+`colorFilters` prop is resolved before the render mode change, so the new layer gets the new
+providers, and they are not installed a second time.
 
 **Sources.**
 
