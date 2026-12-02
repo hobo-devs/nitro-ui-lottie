@@ -153,12 +153,19 @@ private constructor(
 
   // Window exit and entry. LottieDrawable.setVisible(false), called by ImageView's
   // onVisibilityAggregated on detach, pauses a running animator and resumes it on attach, without
-  // cancel or end events. So exit needs no code, and entry only runs pendingStart (ADR 0016).
+  // cancel or end events. Entry only runs pendingStart (ADR 0016).
   private val attachListener =
     object : View.OnAttachStateChangeListener {
       override fun onViewAttachedToWindow(view: View) = runPendingStartIfReady()
 
-      override fun onViewDetachedFromWindow(view: View) = Unit
+      // View only aggregates visibility on detach when the view is shown at that moment. A view
+      // removed under a hidden ancestor (the screen of a popped navigation fragment) keeps a visible
+      // drawable, and its animator keeps running off-window. Hide the drawable here instead: lottie
+      // then pauses and records the restore, and the next aggregated visibility resumes it.
+      override fun onViewDetachedFromWindow(view: View) {
+        val drawable = animationView.drawable ?: return
+        if (drawable.isVisible) drawable.setVisible(false, false)
+      }
     }
 
   init {
