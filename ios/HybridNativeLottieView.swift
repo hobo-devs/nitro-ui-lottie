@@ -200,14 +200,18 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
       clearComposition()
     }
 
-    applyRenderMode()
+    // Resolved before a render mode change, which installs them on the new layer.
+    let colorFiltersNeedInstall = colorFiltersChanged
+    if colorFiltersChanged {
+      colorFiltersChanged = false
+      resolveColorFilters()
+    }
+    let layerRebuilt = applyRenderMode()
     if case .dotLottie = source {} else {
       applyImageProvider()
     }
     applyTextFilters()
-    if colorFiltersChanged {
-      colorFiltersChanged = false
-      resolveColorFilters()
+    if colorFiltersNeedInstall && !layerRebuilt {
       installColorFilters()
     }
 
@@ -433,27 +437,33 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
 
   // MARK: Props that need no composition
 
-  private func applyRenderMode() {
+  /// Returns whether it rebuilt the layer of a loaded composition, which installs the color filters.
+  private func applyRenderMode() -> Bool {
     let engine: RenderingEngineOption
     switch renderMode {
     case .automatic: engine = .automatic
     case .hardware: engine = .coreAnimation
     case .software: engine = .mainThread
     }
-    guard animationView.configuration.renderingEngine != engine else { return }
+    guard animationView.configuration.renderingEngine != engine else { return false }
     // The setter rebuilds the layer in place: it drops the run's context and shows the first frame.
     // Restore the frame and continue the run without a finish.
     let frame = animationView.realtimeAnimationFrame
     var configuration = animationView.configuration
     configuration.renderingEngine = engine
     animationView.configuration = configuration
-    guard animationView.animation != nil else { return }
+    guard animationView.animation != nil else { return false }
+    // Without a context these setters add no animation. Set them before the run continues: after it,
+    // before the new layer's first display, they read frame 0 and restart the run there.
+    applyLoopAndSpeed()
     // The new layer gets Lottie's providers in no fixed order; install them again in prop order.
     installColorFilters()
     animationView.currentFrame = frame
     // A suspended run continues on window entry.
-    guard let run, !run.suspended else { return }
-    play(run.start, runID: run.id, continuing: true)
+    if let run, !run.suspended {
+      play(run.start, runID: run.id, continuing: true)
+    }
+    return true
   }
 
   private func applyImageProvider() {
