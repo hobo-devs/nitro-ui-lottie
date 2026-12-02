@@ -40,7 +40,7 @@ measure, how, on which devices, and what the numbers do not tell.
 
 | Test | Scenario | Pass criteria |
 | --- | --- | --- |
-| Recycled list | 600 rows, `autoPlay` + `loop`, sources from a hash of the index (3 JSON files, a remote JSON URL in 1 of 10 rows, a broken URL in 1 of 25); auto-scroll 1500 pt/s for 10 s | 0 stale events: a finish, a second load for one binding, a load for the broken URL, a failure for a good source. Off-screen playing 1 s after the scroll stops: 0 on Android, at most 1 on iOS (see below). |
+| Recycled list | 600 rows, `autoPlay` + `loop`, `recyclingKey` = the row index, sources from a hash of the index (3 JSON files, a remote JSON URL in 1 of 10 rows, a broken URL in 1 of 25); auto-scroll 1500 pt/s for 10 s | 0 stale events: a finish, a second load for one binding, a load for the broken URL, a failure for a good source. Every same-source rebind (a row with the same source as the cell's previous row) gets its own load or failure event, so it replays. Off-screen playing 1 s after the scroll stops: 0 on Android, at most 1 on iOS (see below). |
 | Recycled list, control | The same run with a plain view in place of each LottieView (the LottieView toggle) | Comparison only |
 | Cache on vs off | Same list, JSON rows only, once with `cacheComposition` on and once off | Comparison only |
 | Grid stress | N looping Watermelon views, N = 1, 10, 25, 50, 100; 4 s each after 1.5 s | Comparison only |
@@ -62,15 +62,21 @@ showed 79 to 100% main-thread busy time on Android, also for the control without
 (start-up work, not the test). That second run came after the churn test, with about 1,000
 unmounted views still alive and 458 MB in use.
 
+The "Recycled list" rows (with Lottie) were measured again on the same day, after the rows started
+to pass `recyclingKey` and after the iOS review fixes (ADR 0017). Each app was relaunched; iOS
+uses one run, Android the second run after a launch, for the reason above. The control and the
+cache on/off rows are from the first pass, before the rows passed `recyclingKey`.
+
 | Test | Metric | iOS simulator | Android emulator |
 | --- | --- | --- | --- |
-| Recycled list | FPS · dropped frames · main thread busy | 57.5 · 27 · 25% | 59.9 · 1 · 26% |
-| | Bind time avg / p95 / max | 2.0 / 2.9 / 4.1 ms | 2.6 / 4.7 / 8.0 ms |
-| | Rows bound (same source, no reload) | 197 (13) | 195 (89) |
-| | Loaded / failed events | 176 / 8 | 98 / 8 |
+| Recycled list | FPS · dropped frames · main thread busy | 56.8 · 35 · 28% | 59.9 · 1 · 30% |
+| | Bind time avg / p95 / max | 2.1 / 2.8 / 3.9 ms | 3.4 / 5.2 / 6.2 ms |
+| | Rows bound | 198 | 198 |
+| | Same-source rebinds · replayed | 13 · 13 | 119 · 119 |
+| | Loaded / failed events | 190 / 8 | 190 / 8 |
 | | Stale events | 0 | 0 |
-| | Off-screen playing: max while scrolling / 1 s after | 2 / 1 | 0 / 0 |
-| | Loads: main thread / background / cache hit | 0 / 8 / 176 | 0 / 8 / 98 |
+| | Off-screen playing: max while scrolling / 1 s after | 2 / 1 (1 s after was 2 in 4 of 6 runs) | 1 / 0 |
+| | Loads: main thread / background / cache hit | 0 / 8 / 190 | 0 / 8 / 190 |
 | Recycled list, control (plain view, no Lottie) | FPS · dropped · busy | 60.1 · 0 · 19% | 60.1 · 0 · 22% |
 | | Bind time avg / p95 / max | 2.2 / 3.4 / 3.8 ms | 1.7 / 2.6 / 4.3 ms |
 | Cache on | FPS · dropped · busy | 57.5 · 27 · 27% | 59.9 · 1 · 27% |
@@ -107,16 +113,24 @@ unmounted views still alive and 458 MB in use.
   loads; the screenshots show no old frame. The stale-event checks are invariants (one load per
   binding, no load for the broken URL, no failure for a good source, no finish for a looping
   row). The row-index check cannot fire by construction: the wrapper always calls the callbacks
-  of the latest render.
-- **Lottie's share of the list cost.** The control list (same rows, a plain view in place of the
-  LottieView) binds in about the same time on iOS (2.2 ms against 2.0 ms), so the bind cost is the
+  of the latest render. With `recyclingKey`, every same-source rebind reloaded and got its own
+  `onAnimationLoaded` (13 of 13 on iOS, 119 of 119 on Android). An iOS run with the key removed
+  gave 13 · 0, so the check finds a row that keeps the previous item's run.
+- **Lottie's share of the list cost** (first pass, before `recyclingKey`). The control list (same
+  rows, a plain view in place of the LottieView) binds in about the same time on iOS (2.2 ms
+  against 2.0 ms), so the bind cost is the
   row's React work. With Lottie, iOS drops 27 frames in 10 s against 0 and the main thread is 6
   points busier; that work happens outside the bind (likely Core Animation setup when the new layers are
   first displayed; not measured). On Android a Lottie row binds about 1 ms slower and drops 1 frame.
+  With `recyclingKey` the Android bind average went from 2.6 to 3.4 ms, and 119 of 198 binds
+  now reload the same source; we did not measure how much of the difference comes from the reload.
+  The iOS bind time did not change (13 reloads).
 - **Off-screen rows.** Android pauses every reused row. On iOS the list keeps about one more cell
   in the window than it shows (at rest: 9 cells bound, 8 visible), and that cell plays. While
-  scrolling at most 2 such views played at once, and 1 a second after the scroll stopped, so the
-  off-screen work is bounded and does not grow with the list. We did not determine whether that
+  scrolling at most 2 such views played at once. A second after the scroll stopped, the first pass
+  saw 1; in the second pass 4 of 6 runs saw 2 (with and without `recyclingKey`), which is above
+  the target of 1. We did not find which cell the second one is. The off-screen work stays
+  bounded and does not grow with the list. We did not determine whether that
   cell is a prefetched cell or a reused cell that UIKit keeps hidden in the window (ADR 0015 asked
   this): the counters cannot tell them apart. After the list gets shorter (the summary card pushes
   it down), up to 5 cells stay in the window outside the list's bounds and play until the next
