@@ -16,10 +16,12 @@ Three limits shape the design:
 - The npm trusted publisher is configured for `hobo-devs/nitro-ui-lottie`, workflow file
   `publish.yml`, no environment. The OIDC token must come from that file as the top-level
   workflow, not from a reusable workflow that another file calls.
-- Events made with `GITHUB_TOKEN` do not start other workflows (only `workflow_dispatch` and
-  `repository_dispatch` are exceptions). A release that release-please creates with
-  `GITHUB_TOKEN` does not trigger an `on: release` workflow, and a release PR that it opens does
-  not trigger `ci.yml`.
+- Events made with `GITHUB_TOKEN` do not start other workflows, with two exceptions
+  ([GITHUB_TOKEN](https://docs.github.com/en/actions/concepts/security/github_token)):
+  `workflow_dispatch` and `repository_dispatch` events start runs, and a PR that it opens or
+  updates creates `pull_request` runs that wait until a user with write access approves them. A
+  release that release-please creates with `GITHUB_TOKEN` does not trigger an `on: release`
+  workflow.
 - release-please can open PRs only when the repository setting "Allow GitHub Actions to create and
   approve pull requests" is on.
 
@@ -75,12 +77,14 @@ Release-please runs in manifest mode inside `.github/workflows/publish.yml`.
 
 - The repository setting "Allow GitHub Actions to create and approve pull requests" must be on.
   Until then, the `release-please` job fails on each push to `main`. Previews still publish.
-- CI does not run on the release PR by itself, because `GITHUB_TOKEN` opened it. Options:
-  - Close and reopen the PR, or push an empty commit to its branch. Both start CI as the user.
-  - Give release-please a GitHub App installation token (for example from
-    `actions/create-github-app-token`) through its `token` input. Its events then start other
-    workflows. This needs an App and its key as secrets. The token is used only in the
-    `release-please` job, never in the job that can mint the OIDC token.
+- CI on the release PR waits for approval, because `GITHUB_TOKEN` opened it. A maintainer
+  clicks "Approve workflows to run" in the merge box of the PR, and CI then runs. For release
+  PR #3, the first CI attempt ended as `action_required`. After approval, CI ran and passed.
+  Approve again each time release-please updates the PR.
+- To skip the approval step, give release-please a GitHub App installation token (for example
+  from `actions/create-github-app-token`) through its `token` input. This needs an App and its
+  key as secrets. The token is used only in the `release-please` job, never in the job that can
+  mint the OIDC token.
 - A push that the path filter skips (for example docs only) does not update the release PR. The
   next push that matches the filter updates it with all commits since the last release.
 - To release: merge the release PR. To change the next version, add a commit with a

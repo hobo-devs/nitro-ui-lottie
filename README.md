@@ -18,15 +18,7 @@ bun run nitro-ui prepare
 The NitroUI CLI finds the module through the app's dependencies. Rebuild the native app after
 installing.
 
-`react` (`19.3.0`), `nitro-ui-renderer` (`^0.2.0`) and `nitro-core`
-(`1.0.0-alpha.nightly.137.gd4793c40b8b8`) are peer dependencies, at the versions that NitroUI 0.2.0
-and 0.2.1 use. bun, npm and pnpm (by default) install them for you. With a package manager that
-does not install peers (pnpm with `auto-install-peers=false`, Yarn Berry), add `nitro-core` to the
-app yourself, at that exact version:
-
-```sh
-pnpm add nitro-core@1.0.0-alpha.nightly.137.gd4793c40b8b8
-```
+Requires a NitroUI 0.2 app (`nitro-ui-renderer` 0.2.x, React 19.3).
 
 ## Usage
 
@@ -145,45 +137,12 @@ is parsed or fetched again and the cell is empty until it loads.
 - **Performance**: a recycled 600-row native list, cache on vs off, a grid of up to 100 views,
   mount/unmount churn, a `progress` storm, quick source swaps and the render modes. Each test has a
   Run button that runs a fixed scenario and shows a summary. A HUD shows FPS, dropped frames,
-  main-thread busy time and memory, measured natively by the app-local `example/Modules/PerfHud`
-  module, and the library's debug counters (`getLottieDebugStats()`, debug builds only, ADR 0018).
+  main-thread busy time and memory, and the library's debug counters (`getLottieDebugStats()`,
+  debug builds only).
 
-ADR 0019 describes the method and keeps the baseline numbers. Simulator and emulator numbers are
-not device numbers.
+## Contributing
 
-## Development
-
-Design decisions are recorded in [docs/adr](docs/adr/README.md).
-
-The repository root is the published package. The example app in `example/` is a bun workspace
-of the root, so one install links the package into the app and shares a single copy of `react`
-and `nitro-ui-renderer`. Edits to `src/`, `ios/` and `android/` show up in the app without a
-reinstall.
-
-```sh
-bun install                 # installs the package and the example, then runs nitro-ui prepare
-bun run specs               # regenerates nitrogen/generated after a spec change
-bun run typecheck
-bun run example:prepare     # links native modules into the example after native changes
-bun run example:ios --device <UDID>
-bun run example:android --device <adb-serial>
-```
-
-## Releasing
-
-Releases follow the [conventional commits](https://www.conventionalcommits.org/) on `main`.
-[release-please](https://github.com/googleapis/release-please) keeps a release PR open with the
-next version and the `CHANGELOG.md` entry. While the version is below 1.0.0, `feat` bumps the
-minor and `fix` or `perf` bumps the patch.
-
-- Each push to `main` publishes `<version>-preview.<run>.g<sha7>` on the `preview` dist-tag.
-- Merging the release PR creates the `vX.Y.Z` tag and GitHub release, and publishes that version
-  on `latest`.
-- CI does not start on the release PR by itself. Close and reopen the PR to run it.
-- If a release publish fails, use "Re-run failed jobs" on that Publish run (not "Re-run all
-  jobs", which publishes a preview instead).
-
-See [ADR 0020](docs/adr/0020-release-please.md) for the details.
+See [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## License
 
