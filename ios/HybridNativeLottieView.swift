@@ -3,19 +3,38 @@ internal import NitroModules
 internal import NitroUIRenderer
 internal import UIKit
 
-/// The renderer frames this view. It hosts the `LottieAnimationView` and reports window entry,
-/// because `LottieAnimationViewBase.didMoveToWindow` is not `open` and cannot be overridden.
+/// Reports window moves after Lottie has handled them. Added after the `LottieAnimationView`, so
+/// its `didMoveToWindow` runs after Lottie's own (`LottieAnimationViewBase.didMoveToWindow` is not
+/// `open`). On the iOS 27.2 simulator UIKit calls the subviews in order, then the superview.
+private final class WindowObserverView: UIView {
+  var onMoveToWindow: ((_ inWindow: Bool) -> Void)?
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    onMoveToWindow?(window != nil)
+  }
+}
+
+/// The renderer frames this view. It hosts the `LottieAnimationView` and reports window moves
+/// after Lottie has handled them.
 final class LottieContainerView: UIView {
   let animationView = LottieAnimationView(frame: .zero)
-  var onEnterWindow: (() -> Void)?
+  private let windowObserver = WindowObserverView(frame: .zero)
+
+  var onMoveToWindow: ((_ inWindow: Bool) -> Void)? {
+    get { windowObserver.onMoveToWindow }
+    set { windowObserver.onMoveToWindow = newValue }
+  }
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     animationView.contentMode = .scaleAspectFit
-    // Window exit pauses a run in flight at its frame without calling its completion; window entry
-    // continues it (ADR 0015). Lottie keeps the run's context, so we track the run ourselves.
+    // Lottie restores a suspended run when the app returns to the foreground. Window exit and
+    // entry are handled by `HybridNativeLottieView` (ADR 0017).
     animationView.backgroundBehavior = .pauseAndRestore
     addSubview(animationView)
+    windowObserver.isHidden = true
+    addSubview(windowObserver)
   }
 
   @available(*, unavailable)
@@ -26,13 +45,6 @@ final class LottieContainerView: UIView {
   override func layoutSubviews() {
     super.layoutSubviews()
     animationView.frame = bounds
-  }
-
-  override func didMoveToWindow() {
-    super.didMoveToWindow()
-    if window != nil {
-      onEnterWindow?()
-    }
   }
 }
 
@@ -51,8 +63,12 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
 
   override init() throws {
     try super.init()
-    view.onEnterWindow = { [weak self] in
-      self?.didEnterWindow()
+    view.onMoveToWindow = { [weak self] inWindow in
+      if inWindow {
+        self?.didEnterWindow()
+      } else {
+        self?.didExitWindow()
+      }
     }
     LottieDebugCounters.register(self)
   }
@@ -68,7 +84,7 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     pendingStart = nil
     run = nil
     animationView.animation = nil
-    view.onEnterWindow = nil
+    view.onMoveToWindow = nil
     onAnimationFinish = nil
     onAnimationFailure = nil
     onAnimationLoaded = nil
@@ -136,8 +152,8 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   private struct Run {
     let id: UInt64
     let start: Start
-    /// Set when a render mode change dropped Lottie's context while the view had no window.
-    var restartOnWindowEntry = false
+    /// Paused by window exit; it continues on window entry.
+    var suspended = false
 
     var isRange: Bool {
       if case .range = start { return true }
@@ -233,7 +249,6 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     run = nil
     pendingStart = nil
     if animationView.animation != nil {
-      // Also drops Lottie's saved context of a suspended run.
       animationView.currentProgress = AnimationProgressTime(progress)
     }
   }
@@ -443,13 +458,9 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     // The new layer gets Lottie's providers in no fixed order; install them again in prop order.
     installColorFilters()
     animationView.currentFrame = frame
-    guard var run else { return }
-    if view.window != nil {
-      play(run.start.continued, runID: run.id)
-    } else {
-      run.restartOnWindowEntry = true
-      self.run = run
-    }
+    // A suspended run continues on window entry.
+    guard let run, !run.suspended else { return }
+    play(run.start.continued, runID: run.id)
   }
 
   private func applyImageProvider() {
@@ -513,11 +524,10 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
   // MARK: Playback
 
   /// `loopMode` and `animationSpeed` add Lottie's in-flight animation again when set, so they are
-  /// set only when the value changes. For a run suspended by window exit that would play it
-  /// off-screen, so they wait for window entry.
+  /// set only when the value changes. A run suspended by window exit has no Lottie context, so
+  /// they apply off-window without playing it.
   private func applyLoopAndSpeed() {
     guard let animation = animationView.animation else { return }
-    if run != nil && view.window == nil { return }
     let loopMode: LottieLoopMode = loop ? .loop : .playOnce
     if animationView.loopMode != loopMode {
       animationView.loopMode = loopMode
@@ -549,8 +559,6 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     if view.window != nil, animationView.animation != nil {
       begin(start)
     } else {
-      // Drop Lottie's saved context of a suspended run, so window entry does not restore it.
-      animationView.pause()
       pendingStart = start
       pendingStartIsExplicit = explicit
     }
@@ -562,10 +570,22 @@ final class HybridNativeLottieView: HybridNativeLottieViewSpec {
     begin(start)
   }
 
+  /// Lottie's own window-entry restore (`backgroundBehavior = .pauseAndRestore`) adds the animation
+  /// again, and a start or a `loopMode`/`animationSpeed` setter before the next display reads the
+  /// frame of that animation as 0 or the end frame and restarts there. The app's return to the
+  /// foreground also restores a saved context while the view has no window, so the run plays
+  /// off-screen. So window exit pauses the run, which drops Lottie's saved context, and window
+  /// entry continues it once, after Lottie's handler.
+  private func didExitWindow() {
+    guard run?.suspended == false else { return }
+    animationView.pause()
+    run?.suspended = true
+  }
+
+  /// Runs after Lottie's handler, which has no context to restore.
   private func didEnterWindow() {
-    applyLoopAndSpeed()
-    if let run, run.restartOnWindowEntry {
-      self.run?.restartOnWindowEntry = false
+    if let run, run.suspended {
+      self.run?.suspended = false
       play(run.start.continued, runID: run.id)
     }
     runPendingStartIfReady()
