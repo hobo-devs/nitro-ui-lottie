@@ -6,8 +6,7 @@ Lottie animations for [NitroUI](https://nitro-ui.com), rendered by
 [lottie-react-native](https://github.com/lottie-react-native/lottie-react-native) v8 and keeps
 its public props.
 
-> Work in progress. Phase 1 plays JSON animations and bundled animation names. URL and dotLottie
-> sources, color filters, text filters and the Android-only flags are not implemented natively yet.
+> Work in progress. All sources and props are implemented on iOS and Android.
 
 ## Install
 
@@ -70,6 +69,22 @@ Host dotLottie files remotely or bundle them natively and refer to them by name 
   part of the animation.
 - `resume()` while a run is in flight (also one paused because the view left the window) does
   nothing and sends no event.
+
+## Example app
+
+`example/` is a NitroUI app with two tabs:
+
+- **Playground**: every prop and ref method on one view, with an event log. Sources: an imported
+  JSON file, a bundled name, a remote JSON URL, a remote dotLottie URL, a bundle-relative dotLottie
+  path and a broken URL.
+- **Performance**: a recycled 600-row native list, cache on vs off, a grid of up to 100 views,
+  mount/unmount churn, a `progress` storm, quick source swaps and the render modes. Each test has a
+  Run button that runs a fixed scenario and shows a summary. A HUD shows FPS, dropped frames,
+  main-thread busy time and memory, measured natively by the app-local `example/Modules/PerfHud`
+  module, and the library's debug counters (`getLottieDebugStats()`, debug builds only, ADR 0018).
+
+ADR 0019 describes the method and keeps the baseline numbers. Simulator and emulator numbers are
+not device numbers.
 
 ## Development
 
