@@ -23,8 +23,9 @@ pending configuration. Phase 1 also restarts `autoPlay` on every commit where th
 playing. Two start paths make this class of bug possible, so we remove one.
 
 **Window exit and entry.** We expected both libraries to pause a run when the view leaves the
-window and resume it when the view comes back, without a completion or end event. This holds on
-Android. On iOS it did not hold (ADR 0017):
+window and resume it when the view comes back, without a completion or end event. On Android
+this holds, with one addition for a view removed under a hidden parent (ADR 0016). On iOS it did
+not hold (ADR 0017):
 
 - iOS: with `backgroundBehavior = .pauseAndRestore`, `animationMovedToWindow()` calls
   `updateAnimationForBackgroundState()`, which sets `ignoreDelegate`, removes the animation and
@@ -115,7 +116,9 @@ this as an intended breaking change.
 `onAnimationFinish`. On entry it continues once, from that frame. This is the required result.
 The mechanism is per platform:
 
-- Android: the library. `LottieDrawable` visibility pauses and resumes the animator (ADR 0016).
+- Android: the library. `LottieDrawable` visibility pauses and resumes the animator. On exit the
+  view also hides a drawable that is still visible, because a view removed under a hidden parent
+  does not get that call from `ImageView` (ADR 0016).
 - iOS: explicit code. On exit the view pauses the run and marks it suspended. A hidden observer
   view, added after the `LottieAnimationView`, continues it once on entry. Lottie's own
   `.pauseAndRestore` restore, followed by a `loopMode` or `animationSpeed` setter, restarted the
